@@ -1,6 +1,6 @@
-// JARVIS look for the sidekick: no face and no body, the way the films show Stark's AI. A globe of LED points
-// with a lit heart (the Wave Sphere study), rippled by the voice. The cursor form is a HUD reticle, and the
-// moments the goo blob acts out (heart, bolt, alarm, anger, flame) become HUD read-outs here.
+// ULTRON's look: an original mechanical core of LED points (rings, segments, orbits and a glowing heart) that
+// reacts to the voice and to thinking. The cursor form is a HUD reticle, and the moments the goo blob acts out
+// (heart, bolt, alarm, anger, flame) become HUD read-outs here. (The look's internal id is still 'jarvis'.)
 // Everything else (following, bubbles, tools, sizes) is the same sidekick; 10-dither.js calls into this when
 // the look is 'jarvis'. Pure drawing: it only writes LED cells through the kit it's given.
 (() => {
@@ -8,13 +8,6 @@
   const TAU = Math.PI * 2;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
-
-  // Points spread evenly over a sphere (golden spiral). Enough to read as a globe at the default size.
-  const sphere = (n) => Array.from({ length: n }, (_, i) => {
-    const y = 1 - (2 * (i + 0.5)) / n, r = Math.sqrt(1 - y * y), a = i * 2.39996;
-    return [Math.cos(a) * r, y, Math.sin(a) * r];
-  });
-  const DOTS = { default: sphere(520), small: sphere(260) };
 
   // HUD glyphs for the blob's moments, drawn as read-outs beside the globe: heart, bolt, alarm, anger, flame.
   const GLYPH = {
@@ -37,54 +30,72 @@
       return 0.12 + 0.05 * Math.sin(t * 1.4);
     },
 
-    // The globe. st: { t, mode, act, actA, open, look:[x,y], speed, sq, wide, dizzy, sleepy }
-    // cx, cy are cells; rad the radius in cells. put(x, y, level) writes a cell, the brightest write wins.
+    // ULTRON's core (an original design): concentric rings of LED points around a glowing heart. An outer ring of
+    // fine ticks turns slowly; a ring of bright segments counter-rotates and speeds up while it thinks; a solid
+    // metallic ring sits inside; two orbits carry small indicators; the heart swells with the voice.
+    // st: { t, mode, act, actA, open, look:[x,y], speed, sq, wide, dizzy, sleepy }. cx, cy cells; rad in cells.
     body(k, cx, cy, rad, st) {
-      const { put, L, th } = k, t = st.t;
-      const dots = rad < 9 ? DOTS.small : DOTS.default;
-      const v = this.level(st);
-      const mode = st.mode, A = st.act;
-      // Spin: slow at rest, faster thinking, a quick whirl while 'hype'; dizzy wobbles it.
-      const spinRate = mode === 'think' ? 1.6 : A === 'hype' ? 3 : st.sleepy > 0.5 ? 0.1 : 0.32;
-      st.spin = (st.spin ?? 0) + spinRate * (st.dt ?? 0.016);
-      const yaw = st.spin + st.look[0] * 0.5, pitch = -0.42 + st.look[1] * 0.25 + (st.dizzy > 0.5 ? Math.sin(t * 9) * 0.3 : 0);
-      const cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-      // Squash from the body's bounces, and a pulse out when it hears or speaks.
-      const sx = 1 + st.sq * 0.05, sy = 1 - st.sq * 0.04;
-      // Upset (or a voice that's angry or shouting): a tremor.
+      const { put, L } = k, t = st.t, dt = st.dt ?? 0.016;
+      const v = this.level(st), mode = st.mode, A = st.act, sleepy = st.sleepy > 0.5;
+      const rate = mode === 'think' ? 1.8 : mode === 'talk' || mode === 'listen' ? 0.9 : A === 'hype' ? 2.6 : sleepy ? 0.05 : 0.25;
+      st.spin = (st.spin ?? 0) + rate * dt;
+      const sp = st.spin;
       const shake = A === 'upset' && st.actA % 0.9 < 0.32 ? Math.sin(t * 48) * 0.6 : st.feel === 'angry' || st.feel === 'shout' ? Math.sin(t * 48) * 0.35 : 0;
-      const breath = 1 + (st.sleepy > 0.5 ? 0.03 : 0.015) * Math.sin(t * 1.4);
-      const wavy = mode === 'talk' || mode === 'listen' ? v : A === 'hype' ? 0.7 : 0.12;
-      for (const p of dots) {
-        // Ripples run over the surface: the voice raises them, a sound wave bulging the points outward.
-        const band = Math.sin(p[1] * 7 - t * (mode === 'talk' ? 9 : 3)) * 0.5 + Math.sin(Math.atan2(p[2], p[0]) * 5 + t * 4) * 0.5;
-        const r = rad * breath * (1 + wavy * 0.16 * band);
-        let x = p[0] * cyw + p[2] * syw, z = -p[0] * syw + p[2] * cyw;
-        const y = p[1] * cp - z * sp; z = p[1] * sp + z * cp;
-        const px = cx + x * r * sx + shake, py = cy + y * r * sy;
-        if (z < -0.15) { if (th(Math.floor(px), Math.floor(py)) < 0.5) put(px, py, 1); continue; }
-        // Lit from the top left, brighter toward the viewer and on a ripple crest.
-        const lam = clamp(-x * 0.45 - y * 0.6 + z * 0.66, 0, 1);
-        const lv = 1 + lam * 1.6 + Math.max(0, band) * wavy * 1.4 + (z > 0.7 ? 0.4 : 0);
-        put(px, py, clamp(Math.round(lv), 1, L - 1));
+      const ox = cx + st.look[0] * rad * 0.06 + shake, oy = cy + st.look[1] * rad * 0.05;
+      const breath = 1 + (mode === 'talk' || mode === 'listen' ? v * 0.05 : 0.012 * Math.sin(t * 1.4));
+      const ring = (r, n, lvl, rot = 0, keep = null) => {
+        for (let i = 0; i < n; i++) {
+          if (keep && !keep(i)) continue;
+          const a = (i / n) * TAU + rot;
+          put(ox + Math.cos(a) * r, oy + Math.sin(a) * r * 0.98, lvl);
+        }
+      };
+      const R0 = rad * breath;
+      // Outer instrument ring: fine ticks, every fifth one longer and brighter.
+      const ticks = Math.max(36, Math.round(R0 * 4));
+      for (let i = 0; i < ticks; i++) {
+        const a = (i / ticks) * TAU + sp * 0.4, long = i % 5 === 0;
+        put(ox + Math.cos(a) * R0, oy + Math.sin(a) * R0, long ? 3 : 1);
+        if (long && R0 > 8) put(ox + Math.cos(a) * (R0 - 1), oy + Math.sin(a) * (R0 - 1), 2);
       }
-      // The heart: a bright core that swells with the voice; it dims to a dot asleep and closes on a blink.
-      const open = st.open, sleepy = st.sleepy > 0.5;
-      const low = st.feel === 'sad' || st.feel === 'cry' || st.feel === 'tired'; // a sad voice: the heart shrinks
-      const hr = Math.max(1, Math.round(rad * (sleepy ? 0.1 : 0.17 + v * 0.07) * (A === 'hype' ? 1.25 : low ? 0.75 : 1)));
-      const hx = Math.round(cx + st.look[0] * rad * 0.18), hy = Math.round(cy + st.look[1] * rad * 0.14);
-      const hh = Math.max(0, Math.round(hr * (st.wide > 0.5 ? 1.25 : Math.min(1, open))));
-      for (let y = -hr - 1; y <= hr + 1; y++) for (let x = -hr - 1; x <= hr + 1; x++) {
+      // Segment ring: 12 arcs, every third one long and hot. It counter-rotates; thinking makes it race.
+      const rs = R0 * 0.84, seg = Math.max(48, Math.round(rs * 6));
+      ring(rs, seg, L, -sp * 1.3, (i) => { const s = (i / seg) * 12, f = s - Math.floor(s), big = Math.floor(s) % 3 === 0; return sleepy ? false : f > 0.1 && f < (big ? 0.75 : 0.42); });
+      // The metallic ring: a solid band, lit from the top left.
+      const rm = R0 * 0.68, mn = Math.max(60, Math.round(rm * 7));
+      for (let i = 0; i < mn; i++) {
+        const a = (i / mn) * TAU, lit = Math.cos(a + 2.3);
+        if ((i + Math.round(sp * 8)) % Math.max(6, Math.round(mn / 24)) === 0) continue; // machined notches
+        put(ox + Math.cos(a) * rm, oy + Math.sin(a) * rm, lit > 0.4 ? 3 : 2);
+      }
+      // Two tilted orbits with a small indicator riding each.
+      for (const [tilt, speed, lvl] of [[0.5, 1, 3], [-0.6, -0.8, 2]]) {
+        const ct = Math.cos(tilt), st2 = Math.sin(tilt), rx = R0 * 0.6, ry = R0 * 0.22;
+        for (let i = 0; i < 40; i++) {
+          const a = (i / 40) * TAU, x = Math.cos(a) * rx, y = Math.sin(a) * ry;
+          if (i % 2) put(ox + x * ct - y * st2, oy + x * st2 + y * ct, 1);
+        }
+        const a = sp * 2.2 * speed + tilt * 3, x = Math.cos(a) * rx, y = Math.sin(a) * ry;
+        put(ox + x * ct - y * st2, oy + x * st2 + y * ct, lvl === 3 ? L : lvl);
+      }
+      // Thinking or researching: a scanner sweeps inside the metal ring.
+      if (mode === 'think') for (let i = 0; i < 14; i++) {
+        const a = t * 3.4 - i * 0.06, r2 = rm - 1.5;
+        put(ox + Math.cos(a) * r2, oy + Math.sin(a) * r2, i < 4 ? L : i < 9 ? L - 1 : 2);
+      }
+      // The heart: a hot core that swells with the voice, shrinks when sad, dims to a dot asleep, closes on a blink.
+      const low = st.feel === 'sad' || st.feel === 'cry' || st.feel === 'tired';
+      const hr = Math.max(1, Math.round(rad * (sleepy ? 0.08 : 0.2 + v * 0.1) * (A === 'hype' ? 1.25 : low ? 0.75 : 1)));
+      const hh = Math.max(0, Math.round(hr * (st.wide > 0.5 ? 1.2 : Math.min(1, st.open))));
+      const hx = Math.round(ox + st.look[0] * rad * 0.12), hy = Math.round(oy + st.look[1] * rad * 0.1);
+      for (let y = -hr - 2; y <= hr + 2; y++) for (let x = -hr - 2; x <= hr + 2; x++) {
         const d = Math.hypot(x / (hr + 0.5), y / (hh + 0.5 || 0.5));
-        if (d > 1.35) continue;
-        put(hx + x, hy + y, d < 0.55 ? L : d < 1 ? L - 1 : 2);
+        if (d > 1.6) continue;
+        put(hx + x, hy + y, d < 0.5 ? L : d < 1 ? L - 1 : d < 1.3 ? 2 : 1);
       }
       if (hh === 0) for (let x = -hr; x <= hr; x++) put(hx + x, hy, L);
-      // Thinking: a short arc of light sweeping round the globe, like the HUD scanning.
-      if (mode === 'think') for (let i = 0; i < 10; i++) {
-        const a = t * 3.2 - i * 0.07;
-        put(cx + Math.cos(a) * (rad + 2), cy + Math.sin(a) * (rad + 2) * 0.96, i < 3 ? L : i < 6 ? L - 1 : 2);
-      }
+      // A thin halo ring around the heart that pulses with the voice.
+      ring(hr + 3 + v * 2, Math.max(24, (hr + 3) * 6), 2, sp);
     },
 
     // Cursor form: a HUD reticle round the body point (cx, cy), its lit heart in the middle and a tick at the

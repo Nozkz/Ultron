@@ -7,8 +7,8 @@ import { DEFAULT_VOICE } from '../fish.mjs';
 const src = (p) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
 const side = src('../sidekick.mjs'), guide = src('../../../onboarding/onboarding.js');
 const looks = [...side.slice(side.indexOf('const LOOKS = ['), side.indexOf('];', side.indexOf('const LOOKS = ['))).matchAll(/\['(\w+)', '([^']+)', (DEFAULT_VOICE|'(\w+)')\]/g)];
-// This build ships one character: Ultron (the original glowing creature), with the default voice.
-assert.deepEqual(looks.map((m) => m[1]), ['classic']);
+// This build ships one character: Ultron (an original glowing core, internal id 'jarvis'), with the default voice.
+assert.deepEqual(looks.map((m) => m[1]), ['jarvis']);
 assert.equal(looks[0][2], 'Ultron');
 assert.equal(DEFAULT_VOICE, '2680da81de8348a68e1f4dbaa79272f1');
 assert.ok(!/config\.fishVoice\b/.test(side), 'a saved fishVoice (the old JARVIS default) is never used');
