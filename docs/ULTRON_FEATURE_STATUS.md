@@ -29,3 +29,5 @@
 | Audit log: append-only (DB triggers), SHA-256 hash chain, every tool call / approval / model call (metadata only), tamper check in self_status | working (tool audit_log) | `audit.test.mjs` |
 | Project continuity: projects table, typed notes (decision/task/issue/progress), briefs, auto-detect from request text or the window in front, brief injected into the turn, Command Center list | working (tools project_set/note/brief/list) | `projects.test.mjs` |
 | Persona file (persona.json: name, address, tone, brevity, signature lines, status keyword) + persona_set tool; honesty rules always appended | working | `persona.test.mjs`, `looks.test.mjs` |
+| Phone gateway (Telegram bot): token in the system key store, one-time pairing code, unknown senders ignored, "ULTRON" = status report, requests run through the same brain, no approvals from the phone | working in code; needs a bot token from @BotFather to test live | `telegram.test.mjs` (fake API) |
+| SMS / phone calls | not built (needs a paid provider such as Twilio) | — |

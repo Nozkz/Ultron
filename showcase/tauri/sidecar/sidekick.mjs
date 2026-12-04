@@ -40,6 +40,7 @@ import { downloadModel, isReady, modelDir, sizeLabel, totalBytes } from './voice
 import { copyText, createTools, expand, fitImage, formatWindows, getVault, imageBlock, oneYesNoAtATime, winOpen } from './tools.mjs';
 import { projectBriefText, vaultLine } from './vault.mjs';
 import { loadPersona, personaStyle, savePersona } from './persona.mjs';
+import { createTelegram, newPairCode } from './telegram.mjs';
 import { vaultMessage } from './vaultpage.mjs';
 import { reviewOutcomes, reviewText, runSelfCheck, selfCheckText } from './selfcheck.mjs';
 import { describeMarks } from './marks.mjs';
@@ -666,6 +667,8 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   pointScale: () => pointScale(config.model ?? ''),
   jobs: { changed: () => { scheduleJobs(); panel(); }, run: (id) => runJob(getJob(id), { now: true }) },
   selfStatus: () => selfStatusText(), selfReview: (days) => selfReviewText(days),
+  isRemote: () => remoteTurn,
+  phone: { connect: (token) => phoneConnect(token), status: () => phoneStatus(), disconnect: () => phoneDisconnect() },
   persona: { get: () => (persona ??= loadPersona(STORE_DIR)), set: (p) => { persona = savePersona(STORE_DIR, { ...(persona ??= loadPersona(STORE_DIR)), ...p }); agent = null; return persona; } },
   skills: { changed: () => panel(), used: (s) => { skillsUsed.add(s.slug); } },
   saveAvatarPin: (pin) => { if (pin) config.avatarPin = pin; else delete config.avatarPin; saveConfig(); },
@@ -915,6 +918,7 @@ const capabilityChecks = () => [
   { id: 'vault', name: 'Memory Vault', category: 'memory', run: () => { const v = vault(); if (!v) return { status: 'missing', detail: 'could not open the vault database' }; const st = v.stats(); v.search('ultron', { limit: 1 }); return { status: 'working', detail: `${st.current ?? 0} current memories, ${st.past ?? 0} superseded` }; } },
   { id: 'audit', name: 'Audit log', category: 'security', run: () => { const r = vault()?.verifyAudit(); return !r ? { status: 'missing', detail: 'vault unavailable' } : r.ok ? { status: 'working', detail: `${r.entries} entries, chain intact` } : { status: 'degraded', detail: `chain broken at entry ${r.brokenAt}` }; } },
   { id: 'projects', name: 'Projects', category: 'memory', run: () => { const p = vault()?.listProjects(); return p ? { status: 'working', detail: `${p.filter((x) => x.status === 'active').length} active of ${p.length}` } : { status: 'missing', detail: 'vault unavailable' }; } },
+  { id: 'phone', name: 'Phone gateway (Telegram)', category: 'remote', run: () => (tg?.running ? { status: 'working', detail: `${tgConf().chats.length} paired chat(s)` } : tgConf().on ? { status: 'degraded', detail: 'set up but not running' } : { status: 'missing', detail: 'not set up (ask ULTRON to connect a Telegram bot)' }) },
   { id: 'model', name: 'Chat model', category: 'brain', run: () => (config.model ? { status: 'working', detail: `${config.provider}: ${modelName(config.model)}` } : { status: 'missing', detail: 'no model signed in (Model page)' }) },
   { id: 'claude_code', name: 'Claude Code harness (coding agents)', category: 'brain', run: async () => ((await claudeCodeRoute('anthropic')) ? { status: 'working', detail: 'signed in' } : { status: 'missing', detail: 'needs a Claude sign-in on the Model page' }) },
   { id: 'agents', name: 'Background agents', category: 'agents', run: () => ({ status: 'working', detail: `${agents.running()} running` }) },
@@ -1128,10 +1132,11 @@ let credsBaseUrl;
 
 // One run at a time: a new request waits for (or interrupts) the current one. Folding waits until none is left.
 let queued = 0;
-function enqueue(text, { interrupt = false, image = null, note = '', byVoice = false, listenAfter = false, news = null } = {}) {
+function enqueue(text, { interrupt = false, image = null, note = '', byVoice = false, listenAfter = false, news = null, remote = false } = {}) {
   if (interrupt && busy) interruptQuietly('new request');
   queued++;
-  running = running.then(() => prompt(text, image, note, byVoice, news, listenAfter)).catch((e) => console.error('prompt', e))
+  running = running.then(() => prompt(text, image, note, byVoice, news, listenAfter, remote)).catch((e) => console.error('prompt', e))
+    .finally(() => { remoteTurn = false; })
     .finally(() => { if (--queued === 0) maybeCompact(); });
   return running;
 }
@@ -1578,7 +1583,8 @@ const desk = newsDesk({
 const stir = desk.stir;
 // news: the agent ids this system turn passes on.
 const snoozeListenOn = () => VOICE_OK && !!config.voice && !!config.snoozeListen && voiceReady() && !intro;
-async function prompt(text, image = null, note = '', byVoice = false, news = null, listenAfter = false) {
+async function prompt(text, image = null, note = '', byVoice = false, news = null, listenAfter = false, remote = false) {
+  remoteTurn = remote; // the phone gateway's requests: nothing that needs a yes can run (tools.mjs confirm)
   // What they said, word for word, for the handoffs below (a heavy model, a background agent). System lines aren't theirs.
   turnWords = news || intro || String(text).startsWith('(') ? '' : String(text);
   nextMessageLearn(turnWords);
@@ -3279,6 +3285,52 @@ function scheduleJobs() {
     scheduleJobs();
   }, wait);
 }
+// ---------- phone gateway (telegram.mjs) ----------
+// The token lives in the system key store; paired chat ids in config. A remote request runs through the same queue
+// and brain as a typed one, flagged remote so nothing that needs a yes can happen from the phone.
+const TG_SECRET = 'ultron-telegram-token';
+let remoteTurn = false, tg = null, pairCode = null, pairUntil = 0;
+const tgConf = () => (config.telegram ??= { on: false, chats: [] });
+async function statusReport() {
+  const lines = [`ULTRON status — ${stampNow()}`];
+  try {
+    const v = vault(), pr = v?.listProjects({ status: 'active' }) ?? [], oc = v?.outcomeStats({ since: Date.now() - 86_400_000 });
+    if (pr.length) lines.push(`Projects: ${pr.map((p) => p.name).join(', ')}`);
+    if (oc?.total) lines.push(`Last 24 h: ${oc.total} requests, ${oc.completed} done, ${oc.failed} failed.`);
+  } catch {}
+  const open = commitmentsText(), working = agents.liveText(), sched = jobsText(fmtWhen);
+  lines.push(open ? `Open:\n${open}` : 'No open commitments.');
+  if (working) lines.push(working);
+  if (sched) lines.push(sched);
+  const bad = capCache.results.filter((c) => c.status !== 'working');
+  if (bad.length) lines.push(`Needs attention: ${bad.map((c) => `${c.name} (${c.detail})`).join('; ')}`);
+  return lines.join('\n').slice(0, 3900);
+}
+async function remoteRequest(text) {
+  if (!config.model) return 'No model is signed in on the PC, so I cannot answer yet.';
+  await enqueue(`${text}\n(Sent from ${userName}'s phone by text: reply in plain text, briefly. Nothing that needs ${userName}'s yes can be approved from the phone; say what would need doing at the PC instead.)`, { remote: true });
+  return lastFailed && !lastReply ? 'That request failed on the PC. Check ULTRON there.' : lastReply.trim();
+}
+function startPhone(token) {
+  tg?.stop();
+  tg = createTelegram({ token, getAllowed: () => tgConf().chats, getPairCode: () => (Date.now() < pairUntil ? pairCode : null),
+    onPair: async (chat) => { const c = tgConf(); if (!c.chats.includes(chat)) c.chats.push(chat); pairCode = null; saveConfig(); audit('approval', 'phone paired', `chat ${chat}`); panel(); },
+    onStatus: () => statusReport(), onRequest: (t) => remoteRequest(t), log: (k, o) => logLine(k, o) });
+  tg.start();
+}
+async function phoneConnect(token) {
+  const probe = createTelegram({ token, getAllowed: () => [], getPairCode: () => null, onPair: async () => {}, onStatus: async () => '', onRequest: async () => '' });
+  const name = await probe.check();
+  await secrets.set(TG_SECRET, token);
+  Object.assign(tgConf(), { on: true }); saveConfig();
+  pairCode = newPairCode(); pairUntil = Date.now() + 15 * 60_000;
+  startPhone(token);
+  return `Connected to ${name}. On the phone, open ${name} in Telegram and send: /pair ${pairCode} (valid 15 minutes). Then text "ULTRON" for a status report.`;
+}
+const phoneStatus = () => (tg?.running ? `Phone gateway on; ${tgConf().chats.length} paired chat(s).` : tgConf().on ? 'Phone gateway is set up but not running (the token may be invalid).' : 'Phone gateway is off.');
+async function phoneDisconnect() { tg?.stop(); tg = null; Object.assign(tgConf(), { on: false, chats: [] }); saveConfig(); await secrets.set(TG_SECRET, '').catch(() => {}); return 'Phone gateway off; paired chats removed.'; }
+if (tgConf().on) secrets.get(TG_SECRET).then((t) => { if (t) startPhone(t); }).catch((e) => logLine('telegram_error', { error: e.message }));
+
 // ULTRON's own routines, added once (they show in Routines, where they can be paused, changed or removed).
 const nextAt = (h, m = 0) => { const d = new Date(); d.setHours(h, m, 0, 0); if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(h)}:${p(m)}`; };
 const STANDING_JOBS = [

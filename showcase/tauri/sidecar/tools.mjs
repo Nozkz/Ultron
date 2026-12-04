@@ -304,7 +304,7 @@ export function oneYesNoAtATime(ask) {
   };
 }
 
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Roamies isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {}, selfStatus = null, selfReview = null, persona = null }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Roamies isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {}, selfStatus = null, selfReview = null, persona = null, isRemote = () => false, phone = null }) {
   // Relative paths (and run_command) start in workdir: ~/Roamies for the chat, its own folder for an agent.
   const at = (p) => { const s = String(p ?? ''); return /^~(?=$|\/|\\)/.test(s) || path.isAbsolute(s) || /^[a-z]:[\\/]/i.test(s) ? s : path.join(workdir, s); };
   const where = workdir === HOME ? "the user's home folder" : `its working folder (${workdir})`;
@@ -389,6 +389,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // Only the yes/no is skipped (skipAllow: the user turned "Skip Allow prompts" on). BLOCK verdicts never reach here.
   async function confirm(question, ctx) {
     const note = (detail) => { try { getVault().appendAudit({ kind: 'approval', name: String(question).slice(0, 200), detail }); } catch {} };
+    if (isRemote()) { note('refused (request came from the phone)'); return false; }
     if (skipAllow()) { note('allowed (ask-first is off)'); return true; }
     const answer = await ask({ placeholder: question, choices: ['Allow', "Don't allow"] }, ctx?.signal);
     const yes = isYes(answer); note(yes ? 'allowed' : 'denied');
@@ -1295,6 +1296,18 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       description: `Change how you come across, when ${userName} asks (e.g. "be more concise", "call me Boss", "less menace"): address, tone, brevity, signature_lines. Only the fields given change; your honesty rules can't be changed. Takes effect from the next reply.`,
       parameters: z.object({ address: z.string().max(30).optional(), tone: z.string().max(300).optional(), brevity: z.string().max(300).optional(), signature_lines: z.array(z.string().max(80)).max(8).optional() }),
       execute: async ({ signature_lines: lines, ...rest }) => { const p = persona.set({ ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v != null)), ...(lines ? { signatureLines: lines } : {}) }); return `Persona saved: address "${p.address}"; tone: ${p.tone}; length: ${p.brevity}.`; },
+    }] : []),
+    ...(phone ? [{
+      name: 'phone_connect',
+      description: `Connect ${userName}'s phone through a Telegram bot so they can text ULTRON when away from the PC. They make a bot with @BotFather in Telegram and give you its token here. Returns a one-time pairing code they send to the bot. The PC must stay on with ULTRON running.`,
+      parameters: z.object({ token: z.string().min(20).max(120) }),
+      execute: async ({ token }) => { if (!/^\d+:[\w-]{20,}$/.test(token.trim())) throw new Error('That does not look like a bot token (numbers, a colon, then letters). Copy it again from @BotFather.'); return phone.connect(token.trim()); },
+    }, {
+      name: 'phone_status', description: 'Whether the phone gateway (Telegram) is running and how many chats are paired.', parameters: z.object({}),
+      execute: async () => phone.status(),
+    }, {
+      name: 'phone_disconnect', description: 'Turn the phone gateway off and forget the paired chats and the bot token.', parameters: z.object({}),
+      execute: async (_, ctx) => { if (!(await confirm('Turn off texting ULTRON from your phone?', ctx))) throw new Error('Kept on.'); return phone.disconnect(); },
     }] : []),
     {
       name: 'self_status',

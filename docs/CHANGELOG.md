@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-04 — M8 phone gateway
+- `telegram.mjs`: long-polling bot, pairing, status keyword, remote requests through the queue under a no-approvals policy; tools phone_connect/status/disconnect; self-check entry.
+
 ## 2026-12-04 — Identity
 - `persona.mjs`: ULTRON's identity in one editable file; honesty rules cannot be edited away; `persona_set` changes tone/address/length on request.
 
