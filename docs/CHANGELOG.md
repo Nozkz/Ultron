@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-04 — Project continuity
+- Projects in the vault with typed notes and briefs; the project named in a request or open on screen is loaded into the turn automatically.
+
 ## 2026-12-04 — M4 audit log
 - Hash-chained, append-only audit table in the vault; tool calls, approvals (allowed/denied) and model calls recorded; chain verified by the self-check.
 

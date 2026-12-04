@@ -13,7 +13,7 @@ import { ASK, BLOCK, checkDrawAction, checkFetch, checkOpen, checkRead, checkWri
 import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, readSecs, resolveTargets, unjson } from './draw.mjs';
 import { plain } from './intro.mjs';
 import { linuxSession, seesPointer } from './platform.mjs';
-import { evidenceReport, openVault, vaultLine, KINDS as VAULT_KINDS } from './vault.mjs';
+import { evidenceReport, openVault, projectBriefText, vaultLine, KINDS as VAULT_KINDS } from './vault.mjs';
 import { diffSummary, prepareWorktree, removeWorktree, runChecks, verifyText } from './codeharness.mjs';
 import { DIR as STORE_DIR, readJson, writeJson, addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
@@ -1265,6 +1265,30 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       parameters: z.object({ kind: z.enum(['tool', 'approval', 'model']).optional(), limit: z.number().int().min(1).max(100).optional() }),
       execute: async ({ kind, limit }) => { const v = getVault(), chk = v.verifyAudit(), rows = v.auditRecent({ kind: kind ?? null, limit: limit ?? 30 });
         return `Chain ${chk.ok ? 'intact' : `BROKEN at entry ${chk.brokenAt}`} (${chk.entries} entries).\n${rows.map((r) => `- ${new Date(r.at).toLocaleString()} [${r.kind}] ${r.name}${r.detail ? ` — ${r.detail}` : ''}`).join('\n') || '(empty)'}`; },
+    },
+    {
+      name: 'project_set',
+      description: `Create or update one of ${userName}'s projects so it can be picked up later: name (short, how ${userName} calls it), path (its folder or repo, if any), goal (one sentence), status active / paused / done. Do this when they start or describe a project.`,
+      parameters: z.object({ name: z.string().min(2).max(80), path: z.string().max(400).optional(), goal: z.string().max(300).optional(), status: z.enum(['active', 'paused', 'done']).optional() }),
+      execute: async ({ name, path: p, goal, status }) => { const r = getVault().upsertProject({ name, path: p ? expand(p) : undefined, goal, status }); return `Project ${r.name} saved (${r.status})${r.path ? ` at ${r.path}` : ''}.`; },
+    },
+    {
+      name: 'project_note',
+      description: 'Record something about a project so it survives restarts: type decision (what was decided and why), task (open work), issue (a known bug or blocker), progress (what got done), or note. key: a short label so a later note with the same key replaces it (the old one is kept as history).',
+      parameters: z.object({ name: z.string().min(2).max(80), text: z.string().min(3).max(1000), type: z.enum(['decision', 'task', 'issue', 'progress', 'note']).optional(), key: z.string().max(100).optional() }),
+      execute: async ({ name, text, type, key }) => { const r = getVault().projectNote(name, { text, type: type ?? 'note', key }); return r.unchanged ? 'Already noted.' : `Noted for ${name}${r.superseded ? ' (replaces the earlier one, kept as history)' : ''}.`; },
+    },
+    {
+      name: 'project_brief',
+      description: `Everything saved about a project, to pick it back up ("continue the website"): goal, folder, decisions, open tasks, issues, progress. Read it before working on a project ${userName} names.`,
+      parameters: z.object({ name: z.string().min(2).max(80) }),
+      execute: async ({ name }) => { const b = getVault().projectBrief(name); if (!b) { const all = getVault().listProjects().map((p) => p.name); return `No project "${name}".${all.length ? ` Projects: ${all.join(', ')}.` : ' None saved yet.'}`; } return projectBriefText(b); },
+    },
+    {
+      name: 'project_list',
+      description: 'List saved projects with status and goal.',
+      parameters: z.object({}),
+      execute: async () => { const all = getVault().listProjects(); return all.length ? all.map((p) => `- ${p.name} (${p.status})${p.goal ? `: ${p.goal}` : ''}${p.path ? ` — ${p.path}` : ''}`).join('\n') : 'No projects saved yet.'; },
     },
     {
       name: 'self_status',

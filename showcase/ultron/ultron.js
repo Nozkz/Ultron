@@ -61,9 +61,10 @@
     $('facts').replaceChildren(...(facts.length ? facts.slice(0, 6).map((f) => el('li', {}, el('span', { textContent: f.text }),
       el('button', { className: 'x', type: 'button', ariaLabel: `Forget: ${f.text}`, textContent: 'Forget', onclick: () => send({ type: 'chat_forget', id: f.id }) }))) : [empty('No facts saved yet.')]));
 
+    const projs = (s.projects ?? []).map((p) => el('li', { className: 'proj', title: p.goal ?? '' }, el('span', { textContent: p.name }), el('span', { className: `chip ${p.status === 'active' ? 'connected' : ''}`, textContent: p.status })));
     const tasks = s.commitments ?? [];
-    $('tasks').replaceChildren(...(tasks.length ? tasks.slice(0, 6).map((c) => el('li', { className: c.overdue ? 'late' : '' },
-      el('span', { textContent: c.text }), el('span', { className: 'meta', textContent: c.when ?? '' }))) : [empty('No open tasks.')]));
+    $('tasks').replaceChildren(...projs, ...(tasks.length ? tasks.slice(0, 6).map((c) => el('li', { className: c.overdue ? 'late' : '' },
+      el('span', { textContent: c.text }), el('span', { className: 'meta', textContent: c.when ?? '' }))) : (projs.length ? [] : [empty('No projects or open tasks.')])));
 
     const jobs = s.jobs ?? [];
     $('jobs').replaceChildren(...(jobs.length ? jobs.slice(0, 5).map((j) => el('li', { className: j.bad ? 'late' : '' },
@@ -171,6 +172,7 @@
       model: st === 'error' ? null : { name: 'Claude Opus 5.5' },
       recent: [{ at: at - 40e3, kind: 'did', text: 'Saved to memory' }, { at: at - 3e5, kind: 'ask', text: 'is the backtest done?' }, { at: at - 9e5, kind: 'did', text: 'Ran the test suite: 143 passed' }],
       facts: [{ id: 'f1', text: 'Prefers to be called Sir' }, { id: 'f2', text: 'Trading bot paper-trades NQ futures' }],
+      projects: [{ name: 'trading bot', status: 'active', goal: 'Paper trading on NQ' }, { name: 'what if channel', status: 'paused' }],
       commitments: [{ id: 'c1', text: 'Review ULTRON vault patch', when: 'Today 18:00' }],
       jobs: [{ id: 'j1', title: 'Nightly memory maintenance', next: '03:00', paused: false }],
       connections: [{ name: 'github', state: 'needs-login', toolCount: 0 }, { name: 'files', state: 'connected', toolCount: 12 }],

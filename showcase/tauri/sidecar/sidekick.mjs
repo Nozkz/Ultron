@@ -38,7 +38,7 @@ import { KEY_NAME as SYNC_KEY, MIN_PASSPHRASE, checkFolder, folderReady, merge a
 import { EMOTES, EchoFilter, ReplyStream } from './reply.mjs';
 import { downloadModel, isReady, modelDir, sizeLabel, totalBytes } from './voicemodel.mjs';
 import { copyText, createTools, expand, fitImage, formatWindows, getVault, imageBlock, oneYesNoAtATime, winOpen } from './tools.mjs';
-import { vaultLine } from './vault.mjs';
+import { projectBriefText, vaultLine } from './vault.mjs';
 import { vaultMessage } from './vaultpage.mjs';
 import { reviewOutcomes, reviewText, runSelfCheck, selfCheckText } from './selfcheck.mjs';
 import { describeMarks } from './marks.mjs';
@@ -891,6 +891,14 @@ function vaultRecall(context) {
     return hits.length ? `- From your Memory Vault (relevant to this request; ids for vault_forget):\n${hits.map((m) => `  - ${vaultLine(m)}`).join('\n')}\n` : '';
   } catch (e) { logLine('vault_error', { where: 'recall', error: e.message }); return ''; }
 }
+/** The project being talked about or open on screen: its brief goes into the turn, so work resumes without re-explaining. */
+function projectRecall(context) {
+  const v = vault(); if (!v) return '';
+  try {
+    const hits = v.projectsIn(`${context}\n${frontNow}`).slice(0, 2);
+    return hits.map((p) => { const b = v.projectBrief(p.name, { per: 3 }); return b ? `- Current project (from the vault; project_note to record decisions, tasks, issues, progress):\n${projectBriefText(b).split('\n').map((l) => `  ${l}`).join('\n')}\n` : ''; }).join('');
+  } catch (e) { logLine('vault_error', { where: 'project', error: e.message }); return ''; }
+}
 function vaultMirror(f) { try { vault()?.remember({ content: f.text, kind: 'semantic', key: `fact:${f.id}`, source: 'memory-pass', statedBy: 'user', confidence: 0.9 }); } catch (e) { logLine('vault_error', { where: 'mirror', error: e.message }); } }
 async function forgetEverywhere(id) { const f = await forgetFact(id); try { vault()?.forgetKey(`fact:${id}`); } catch {} return f; }
 const audit = (kind, name, detail) => { try { vault()?.appendAudit({ kind, name, detail }); } catch (e) { logLine('vault_error', { where: 'audit', error: e.message }); } };
@@ -901,6 +909,7 @@ function vaultOutcome(o) { try { return (lastOutcomeId = vault()?.recordOutcome(
 const capabilityChecks = () => [
   { id: 'vault', name: 'Memory Vault', category: 'memory', run: () => { const v = vault(); if (!v) return { status: 'missing', detail: 'could not open the vault database' }; const st = v.stats(); v.search('ultron', { limit: 1 }); return { status: 'working', detail: `${st.current ?? 0} current memories, ${st.past ?? 0} superseded` }; } },
   { id: 'audit', name: 'Audit log', category: 'security', run: () => { const r = vault()?.verifyAudit(); return !r ? { status: 'missing', detail: 'vault unavailable' } : r.ok ? { status: 'working', detail: `${r.entries} entries, chain intact` } : { status: 'degraded', detail: `chain broken at entry ${r.brokenAt}` }; } },
+  { id: 'projects', name: 'Projects', category: 'memory', run: () => { const p = vault()?.listProjects(); return p ? { status: 'working', detail: `${p.filter((x) => x.status === 'active').length} active of ${p.length}` } : { status: 'missing', detail: 'vault unavailable' }; } },
   { id: 'model', name: 'Chat model', category: 'brain', run: () => (config.model ? { status: 'working', detail: `${config.provider}: ${modelName(config.model)}` } : { status: 'missing', detail: 'no model signed in (Model page)' }) },
   { id: 'claude_code', name: 'Claude Code harness (coding agents)', category: 'brain', run: async () => ((await claudeCodeRoute('anthropic')) ? { status: 'working', detail: 'signed in' } : { status: 'missing', detail: 'needs a Claude sign-in on the Model page' }) },
   { id: 'agents', name: 'Background agents', category: 'agents', run: () => ({ status: 'working', detail: `${agents.running()} running` }) },
@@ -927,7 +936,7 @@ const livePrompt = (context = '') => {
   lastFactIds = facts.map((f) => f.id);
   const open = commitmentsText(), done = doneTodayText(), working = agents.liveText(), scheduled = jobsText(fmtWhen), learned = skillIndex(), linked = mcp.liveText();
   const turn = `Live state (current as of this moment):
-${frontNow ? `${frontNow}\n` : ''}${vaultRecall(context)}${liveLine(live)}${lookLine(session?.looks, config.look ?? 'classic', nameOfLook, userName)}${inkLine()}${focusLine()}${crewLine()}${linked ? `- Connections (connection_tools shows a server's tools, use_connection calls one):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it)`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}
+${frontNow ? `${frontNow}\n` : ''}${projectRecall(context)}${vaultRecall(context)}${liveLine(live)}${lookLine(session?.looks, config.look ?? 'classic', nameOfLook, userName)}${inkLine()}${focusLine()}${crewLine()}${linked ? `- Connections (connection_tools shows a server's tools, use_connection calls one):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it)`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}
 ${VOICE_OK ? `- Voice: ${!config.voice ? 'off' : voiceReady() ? `on; ${HOTKEYS_OK ? `${userName} holds ${talkWords()} to talk` : `${userName} presses the key they bound to ${BIND.talk} to start talking and again to send (a pause sends too)`}${config.autoListen ? (config.listenEvery ? `. Auto-listen is on for every reply: after each spoken reply the mic opens by itself for ${listenSecs()} seconds, so they can just keep talking` : '. Auto-listen is on: when your reply to a spoken question ends with a question, the mic opens by itself for their answer') : ''}${!WAKE_OK ? '. There is no wake word on this computer: to talk they use the talk keys' : ''}${WAKE_OK && config.wakeWord ? `. Wake word is on: ${userName} can also say "Hey ${wakeName(config)}" to start talking hands-free, and what they say right after it is the request (a request that still starts with "Hey ${wakeName(config)}" is them waking you, not calling you by another name: never correct it)${config.wakeName ? ` (they chose "${config.wakeName}" as the wake word; your own name is unchanged)` : ''}` : ''}` : `on, but the speech model isn't downloaded yet (${voiceModel.status === 'downloading' ? 'downloading now' : `the Listening page in ${PANEL}`})`}.` : ''}
 - Shortcuts: ${HOTKEYS_OK ? `${keys().write ? `type a question to you: a quick tap of ${writeWords()} (press both and let go), which opens a text field beside the cursor (Enter sends, Shift+Enter adds a line, Esc or another tap closes it)` : `the tap that opens a text field to type a question is turned off (the Ask button in ${PANEL} still opens it; the Shortcuts page there turns the tap back on)`}; show or hide you ${keyWords(keys().summon)}` : `on this Wayland desktop no app can have global shortcuts, so ${userName} binds keys to these commands in their desktop's keyboard settings: ${BIND.summon} (show or hide you), ${BIND.ask} (ask you), ${BIND.list} (the list), ${BIND.talk} (talk) and ${BIND.panel} (the panel)`}${SNAP_OK ? `; ask about an area ${keyWords(keys().snap)}` : ''}${CIRCLE_OK ? "; while holding the talk keys, moving the cursor round something circles it (no clicking; it snaps shut with a click when the circle closes, and loose lines don't count) and you'll see what they circled" : ''}${HOTKEYS_OK ? `; show the list ${keyWords(keys().list)}` : ''}.${HANDS_OK ? '' : ' Asking about an area, reading app windows, finding things on screen by their words and working other apps need the Roamies app, which isn\'t running here; draw there with x, y from a screenshot.'}`;
   const memory = `${open ? `Open commitments:\n${open}` : 'No open commitments.'}${done ? `\nDone today (ticked off on the list or by you; still shown struck through until midnight):\n${done}` : ''}
@@ -2462,6 +2471,7 @@ function panelState() {
     usageTotals: { week: usage.total(7), month: usage.total(30) },
     facts: listFacts().slice().reverse().map((f) => ({ id: f.id, text: f.text })),
     vault: (() => { try { const v = vault(); return v ? { ...v.stats(), outcomes: v.outcomeStats() } : null; } catch { return null; } })(),
+    projects: (() => { try { return vault()?.listProjects().filter((p) => p.status !== 'done').slice(0, 5).map((p) => ({ name: p.name, status: p.status, goal: p.goal })) ?? []; } catch { return []; } })(),
     capabilities: capCache.results.map(({ id, name, status, detail }) => ({ id, name, status, detail })),
     jobs: listJobs().map(jobRow),
     connections: mcp.status().map((x) => ({ ...x, trust: config.mcpTrust?.[x.name] === 'always' ? 'always' : 'ask' })),

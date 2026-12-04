@@ -84,6 +84,15 @@ CREATE TABLE IF NOT EXISTS audit (
 );
 CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
+CREATE TABLE IF NOT EXISTS projects (
+  name TEXT PRIMARY KEY,
+  path TEXT,
+  goal TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
+  created INTEGER NOT NULL,
+  updated INTEGER NOT NULL,
+  opened INTEGER
+);
 CREATE TABLE IF NOT EXISTS outcomes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at INTEGER NOT NULL,
@@ -252,6 +261,41 @@ export function openVault(file) {
     }
     return { ok: true, entries: n, brokenAt: null };
   }
+
+  // ---- projects: one row per project; its decisions, tasks, issues and progress are memories tagged with it ----
+  const projName = (n) => String(n ?? '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 80);
+  function upsertProject({ name, path: p = undefined, goal = undefined, status = undefined } = {}) {
+    const n = projName(name); if (!n) throw new Error('A project needs a name.');
+    if (status !== undefined && !['active', 'paused', 'done'].includes(status)) throw new Error('status must be active, paused or done.');
+    const t = now(), had = db.prepare('SELECT * FROM projects WHERE name = ?').get(n);
+    if (!had) db.prepare('INSERT INTO projects (name, path, goal, status, created, updated) VALUES (?, ?, ?, ?, ?, ?)').run(n, p ?? null, goal ?? null, status ?? 'active', t, t);
+    else db.prepare('UPDATE projects SET path = ?, goal = ?, status = ?, updated = ? WHERE name = ?').run(p === undefined ? had.path : p, goal === undefined ? had.goal : goal, status ?? had.status, t, n);
+    return db.prepare('SELECT * FROM projects WHERE name = ?').get(n);
+  }
+  const getProject = (name) => db.prepare('SELECT * FROM projects WHERE name = ?').get(projName(name)) ?? null;
+  const listProjects = ({ status = null } = {}) => (status ? db.prepare('SELECT * FROM projects WHERE status = ? ORDER BY updated DESC').all(status) : db.prepare('SELECT * FROM projects ORDER BY updated DESC').all());
+  const NOTE_KINDS = ['decision', 'task', 'issue', 'progress', 'note'];
+  function projectNote(name, { text, type = 'note', key = null, statedBy = 'user' } = {}) {
+    const pr = getProject(name); if (!pr) throw new Error(`No project "${name}". Create it with project_set first.`);
+    if (!NOTE_KINDS.includes(type)) throw new Error(`type must be one of ${NOTE_KINDS.join(', ')}.`);
+    const r = remember({ content: String(text ?? ''), kind: 'project', project: pr.name, key: key ? `${pr.name}: ${key}` : null, source: `project ${type}`, statedBy, importance: type === 'decision' ? 0.8 : 0.6 });
+    db.prepare('UPDATE projects SET updated = ? WHERE name = ?').run(now(), pr.name);
+    return r;
+  }
+  /** Everything needed to pick a project back up: goal, path, and its latest decisions, tasks, issues and progress. */
+  function projectBrief(name, { per = 5 } = {}) {
+    const pr = getProject(name); if (!pr) return null;
+    db.prepare('UPDATE projects SET opened = ? WHERE name = ?').run(now(), pr.name);
+    const notes = db.prepare('SELECT * FROM memories WHERE project = ? AND valid_to IS NULL ORDER BY pinned DESC, recorded_at DESC LIMIT 80').all(pr.name);
+    const by = {}; for (const k of NOTE_KINDS) by[k] = notes.filter((m) => (m.source ?? '') === `project ${k}`).slice(0, per);
+    by.other = notes.filter((m) => !String(m.source ?? '').startsWith('project ')).slice(0, per);
+    return { project: pr, notes: by };
+  }
+  /** Projects named in a piece of text (a window title, a request): by name or by the last folder of their path. */
+  function projectsIn(text) {
+    const t = String(text ?? '').toLowerCase(); if (!t) return [];
+    return listProjects().filter((p) => (p.name.length >= 3 && t.includes(p.name)) || (p.path && (() => { const b = String(p.path).replace(/[\\/]+$/, '').split(/[\\/]/).pop()?.toLowerCase(); return b && b.length >= 3 && t.includes(b); })()));
+  }
   const setPinned = (id, on) => db.prepare('UPDATE memories SET pinned = ? WHERE id = ?').run(on ? 1 : 0, id).changes > 0;
   const stats = () => db.prepare('SELECT COUNT(*) AS total, SUM(valid_to IS NULL) AS current, SUM(valid_to IS NOT NULL) AS past FROM memories').get();
   /** Consistent copy of the whole vault to `file` (works while open). */
@@ -294,7 +338,7 @@ export function openVault(file) {
   }
 
   const raw = db; // for tests that try to tamper; never used by the app
-  return { _db: raw, appendAudit, auditRecent, verifyAudit, addClaim, topicClaims, findClaims, topicEvidence, dueForReview, setPinned, recordOutcome, rateOutcome, outcomes, outcomeStats, forgetKey, importLegacyFacts, remember, forget, search, history, current, relate, related, get, exportAll, importAll, stats, backup, close: () => db.close() };
+  return { _db: raw, upsertProject, getProject, listProjects, projectNote, projectBrief, projectsIn, appendAudit, auditRecent, verifyAudit, addClaim, topicClaims, findClaims, topicEvidence, dueForReview, setPinned, recordOutcome, rateOutcome, outcomes, outcomeStats, forgetKey, importLegacyFacts, remember, forget, search, history, current, relate, related, get, exportAll, importAll, stats, backup, close: () => db.close() };
 }
 
 /** One line per memory for the model's context, with provenance the user can see. */
@@ -329,4 +373,13 @@ export function evidenceReport(ev) {
   lines.push('Sources:');
   srcs.forEach((r, i) => lines.push(`[${i + 1}] ${r.publisher ?? ''} ${r.url}${r.published ? ` (published ${r.published})` : ''}, retrieved ${day(r.retrieved)}`));
   return lines.join('\n');
+}
+
+export function projectBriefText(b) {
+  if (!b) return 'No such project.';
+  const p = b.project, day = (t) => new Date(t).toISOString().slice(0, 10);
+  const out = [`Project ${p.name} (${p.status})${p.path ? ` at ${p.path}` : ''}${p.goal ? ` — goal: ${p.goal}` : ''}; updated ${day(p.updated)}.`];
+  const sec = (title, rows) => { if (rows.length) out.push(`${title}:\n${rows.map((m) => `- ${m.content} (${day(m.recorded_at)})`).join('\n')}`); };
+  sec('Decisions', b.notes.decision); sec('Open tasks', b.notes.task); sec('Issues', b.notes.issue); sec('Progress', b.notes.progress); sec('Notes', [...b.notes.note, ...b.notes.other]);
+  return out.join('\n');
 }

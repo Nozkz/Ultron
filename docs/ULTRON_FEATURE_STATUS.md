@@ -27,3 +27,4 @@
 | Research engine: sourced claims (topic, claim, URL, publisher, dates, one-sentence quote), duplicates refused, independent-source count, contradictions, review dates, cited reports | working (tools research_save/report/search; World briefing uses it) | `research.test.mjs` |
 | Knowledge Center page in the window | missing (research is reachable by voice/chat and in exports) | — |
 | Audit log: append-only (DB triggers), SHA-256 hash chain, every tool call / approval / model call (metadata only), tamper check in self_status | working (tool audit_log) | `audit.test.mjs` |
+| Project continuity: projects table, typed notes (decision/task/issue/progress), briefs, auto-detect from request text or the window in front, brief injected into the turn, Command Center list | working (tools project_set/note/brief/list) | `projects.test.mjs` |
