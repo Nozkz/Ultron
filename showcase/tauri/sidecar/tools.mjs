@@ -304,7 +304,7 @@ export function oneYesNoAtATime(ask) {
   };
 }
 
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Roamies isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {}, selfStatus = null, selfReview = null, persona = null, isRemote = () => false, phone = null }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Roamies isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {}, selfStatus = null, selfReview = null, persona = null, isRemote = () => false, phone = null, budget = null }) {
   // Relative paths (and run_command) start in workdir: ~/Roamies for the chat, its own folder for an agent.
   const at = (p) => { const s = String(p ?? ''); return /^~(?=$|\/|\\)/.test(s) || path.isAbsolute(s) || /^[a-z]:[\\/]/i.test(s) ? s : path.join(workdir, s); };
   const where = workdir === HOME ? "the user's home folder" : `its working folder (${workdir})`;
@@ -1308,6 +1308,12 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     }, {
       name: 'phone_disconnect', description: 'Turn the phone gateway off and forget the paired chats and the bot token.', parameters: z.object({}),
       execute: async (_, ctx) => { if (!(await confirm('Turn off texting ULTRON from your phone?', ctx))) throw new Error('Kept on.'); return phone.disconnect(); },
+    }] : []),
+    ...(budget ? [{
+      name: 'budget',
+      description: `Read or set the daily token budget for cloud models. daily_tokens: a number (e.g. 2000000), 0 to turn the limit off; leave it out to just read today's use. At 80% ${userName} is warned once; at 100% cloud requests stop until midnight (local models keep working).`,
+      parameters: z.object({ daily_tokens: z.number().int().min(0).max(1e9).optional() }),
+      execute: async ({ daily_tokens: n }, ctx) => { if (n == null) return budget.get(); if (isRemote()) throw new Error('The budget can only be changed at the PC.'); return budget.set(n || null); },
     }] : []),
     {
       name: 'self_status',

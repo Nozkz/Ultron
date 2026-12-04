@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { budgetCheck, budgetLine } from '../budget.mjs';
+assert.equal(budgetCheck(5e6, null).level, 'ok');
+assert.equal(budgetCheck(700_000, 1e6).level, 'ok');
+assert.equal(budgetCheck(800_000, 1e6).level, 'warn');
+assert.equal(budgetCheck(1e6, 1e6).level, 'stop');
+assert.equal(budgetCheck(2e6, 1e6, { provider: 'local' }).level, 'ok', 'local models are never stopped');
+assert.match(budgetLine(budgetCheck(1.2e6, 1e6)), /Daily budget reached, Sir: 1\.2M of 1\.0M/);
+assert.match(budgetLine(budgetCheck(850_000, 1e6)), /85%/);
+assert.match(budgetLine(budgetCheck(1500, null)), /no daily budget/);
+console.log('budget tests: passed');

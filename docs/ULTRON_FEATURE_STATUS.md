@@ -32,3 +32,5 @@
 | Phone gateway (Telegram bot): token in the system key store, one-time pairing code, unknown senders ignored, "ULTRON" = status report, requests run through the same brain, no approvals from the phone | working in code; needs a bot token from @BotFather to test live | `telegram.test.mjs` (fake API) |
 | SMS / phone calls | not built (needs a paid provider such as Twilio) | — |
 | 3D head (WebGL, three.js r181 vendored): sculpted android head (scripts/make_head.py → ultron/assets/ultron-head.glb), shader-drawn eyes/plate/joints/seam/core, scan line, state-driven emissive and motion; 2D rings/orbit/voice band around it; 2D face fallback without WebGL | working (rendered in headless Chromium); plate reflections need tuning on a real GPU | Playwright render, no errors |
+| Daily token budget for cloud models: off by default, warning at 80% once a day, hard stop at 100% until midnight (local models never stopped), blocked requests audited; tool `budget` | working | `budget.test.mjs` |
+| Dollar-cost meter | not built (sign-in plans have no per-call price; would need a price table per model) | — |

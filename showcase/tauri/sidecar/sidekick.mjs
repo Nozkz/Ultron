@@ -41,6 +41,7 @@ import { copyText, createTools, expand, fitImage, formatWindows, getVault, image
 import { projectBriefText, vaultLine } from './vault.mjs';
 import { loadPersona, personaStyle, savePersona } from './persona.mjs';
 import { createTelegram, newPairCode } from './telegram.mjs';
+import { budgetCheck, budgetLine } from './budget.mjs';
 import { vaultMessage } from './vaultpage.mjs';
 import { reviewOutcomes, reviewText, runSelfCheck, selfCheckText } from './selfcheck.mjs';
 import { describeMarks } from './marks.mjs';
@@ -668,6 +669,7 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   jobs: { changed: () => { scheduleJobs(); panel(); }, run: (id) => runJob(getJob(id), { now: true }) },
   selfStatus: () => selfStatusText(), selfReview: (days) => selfReviewText(days),
   isRemote: () => remoteTurn,
+  budget: { get: () => budgetLine(budgetCheck(usage.today().tokens, config.dailyTokenBudget, { provider: config.provider }), persona?.address), set: (n) => { config.dailyTokenBudget = n; saveConfig(); return budgetLine(budgetCheck(usage.today().tokens, n, { provider: config.provider }), persona?.address); } },
   phone: { connect: (token) => phoneConnect(token), status: () => phoneStatus(), disconnect: () => phoneDisconnect() },
   persona: { get: () => (persona ??= loadPersona(STORE_DIR)), set: (p) => { persona = savePersona(STORE_DIR, { ...(persona ??= loadPersona(STORE_DIR)), ...p }); agent = null; return persona; } },
   skills: { changed: () => panel(), used: (s) => { skillsUsed.add(s.slug); } },
@@ -1598,6 +1600,10 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   // Told once its turn starts, however it goes: the corner and the live state still have the result, so no retries.
   desk.started(news);
   if (notReady) { endLive('not ready'); return say(notReady, 'concerned'); }
+  // The daily budget (budget.mjs): a stop is a stop for cloud models; the warning is said once a day.
+  { const b = budgetCheck(usage.today().tokens, config.dailyTokenBudget, { provider: config.provider });
+    if (b.level === 'stop' && !news) { endLive('budget'); audit('model', 'blocked by daily budget', budgetLine(b)); lastReply = budgetLine(b, persona?.address); return say(lastReply, 'concerned'); }
+    if (b.level === 'warn' && budgetWarned !== new Date().toDateString()) { budgetWarned = new Date().toDateString(); say(budgetLine(b), 'concerned'); } }
   busy = true; quiet = false; autoTurn = null;
   saidPending = true; clearTimeout(saidCap); stir();
   holdWake(true);
@@ -3289,6 +3295,7 @@ function scheduleJobs() {
 // The token lives in the system key store; paired chat ids in config. A remote request runs through the same queue
 // and brain as a typed one, flagged remote so nothing that needs a yes can happen from the phone.
 const TG_SECRET = 'ultron-telegram-token';
+let budgetWarned = '';
 let remoteTurn = false, tg = null, pairCode = null, pairUntil = 0;
 const tgConf = () => (config.telegram ??= { on: false, chats: [] });
 async function statusReport() {

@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-04 — Budget guard
+- `budget.mjs`: daily token budget with warn/stop in the turn loop; `budget` tool to read or set it (not from the phone).
+
 ## 2026-12-04 — M10 3D head
 - Real 3D head in the ULTRON window (head3d.js + GLB from scripts/make_head.py). The Meshy model could not be downloaded on the free plan; the Blender head could not be copied off the PC without folder access, so the same sculpt is generated in code.
 
