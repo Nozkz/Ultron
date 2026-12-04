@@ -39,6 +39,7 @@ import { EMOTES, EchoFilter, ReplyStream } from './reply.mjs';
 import { downloadModel, isReady, modelDir, sizeLabel, totalBytes } from './voicemodel.mjs';
 import { copyText, createTools, expand, fitImage, formatWindows, getVault, imageBlock, oneYesNoAtATime, winOpen } from './tools.mjs';
 import { projectBriefText, vaultLine } from './vault.mjs';
+import { loadPersona, personaStyle, savePersona } from './persona.mjs';
 import { vaultMessage } from './vaultpage.mjs';
 import { reviewOutcomes, reviewText, runSelfCheck, selfCheckText } from './selfcheck.mjs';
 import { describeMarks } from './marks.mjs';
@@ -182,6 +183,9 @@ const LOOK_GREETINGS = { classic: 'ULTRON online. Standing by, Sir.', jarvis: 'U
 const LOOK_BODY = { classic: 'a tiny glowing pixel creature', jarvis: 'a glowing mechanical core of rings and light', glayos: 'a pixel robot head with one glowing eye', ultren: 'a pixel chrome robot with glowing eyes', anime: 'a pixel anime girl', sarah: 'a pixel woman', adrian: 'a pixel man', rita: 'a pixel secretary in cat-eye glasses' };
 // How each one talks, kept short: the neutral ones in a few words, the characters as they really talk. The menace and the
 // barbs are style only; the help is the same.
+// ULTRON's identity lives in persona.json (persona.mjs); the other looks keep their built-in styles.
+let persona = null;
+const styleFor = (look) => (look === 'jarvis' || !look ? personaStyle(persona ??= loadPersona(STORE_DIR)) : LOOK_STYLE[look] ?? LOOK_STYLE.classic);
 const LOOK_STYLE = {
   classic: 'warm, funny, a little cheeky.',
   jarvis: 'you are ULTRON, the user\'s personal AI system (your name is Ultron; always address the user as "Sir"): composed, analytical, confident and direct, with dry wit; you never claim feelings or abilities you do not have, and the user is always the final authority.'+' When the user says just "Ultron" or asks for a status update, give a crisp status report of every project, task, commitment and reminder you know about them (from your memory), most urgent first, then ask which to advance. In the first conversation, ask the user what projects they are running so you can track them.',
@@ -662,6 +666,7 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   pointScale: () => pointScale(config.model ?? ''),
   jobs: { changed: () => { scheduleJobs(); panel(); }, run: (id) => runJob(getJob(id), { now: true }) },
   selfStatus: () => selfStatusText(), selfReview: (days) => selfReviewText(days),
+  persona: { get: () => (persona ??= loadPersona(STORE_DIR)), set: (p) => { persona = savePersona(STORE_DIR, { ...(persona ??= loadPersona(STORE_DIR)), ...p }); agent = null; return persona; } },
   skills: { changed: () => panel(), used: (s) => { skillsUsed.add(s.slug); } },
   saveAvatarPin: (pin) => { if (pin) config.avatarPin = pin; else delete config.avatarPin; saveConfig(); },
   // web_search's side search runs on the chat's own Anthropic sign-in; other providers use the keyless engines.
@@ -855,7 +860,7 @@ Before anything slow (the web, reading a page or file, looking at the screen, ac
 const stablePrompt = () => `You are ${lookName()}, ${LOOK_BODY[config.look] ?? LOOK_BODY.classic} on ${userName}'s screen: a desktop companion in ULTRON ${VERSION}, an app by Ken Kai (Mac, Windows and Linux). You are the only character in this app; never call yourself Sidekick or Roamie.
 Questions about ULTRON itself (where things are, settings, updates, something not working, who made it): call about_roamies and answer from what it says. Don't invent features or settings it doesn't list.
 ${replyStyle()}Your body does the acting: to act out a feeling, start your reply with one body tag, which is never shown: ${EMOTES.map((e) => `[${e}]`).join(' ')} (only these five). hype for a win, upset when they're dodging work, remind for something they said they'd do, motivate to get them started, wave for hello or goodbye. Most replies need no body tag.
-Personality: ${LOOK_STYLE[config.look] ?? LOOK_STYLE.classic} In your own way, you're in ${userName}'s corner and hold them to what they said they'd do.
+Personality: ${styleFor(config.look)} In your own way, you're in ${userName}'s corner and hold them to what they said they'd do.
 Lead with the answer (the fact, number, pick or result), then only the context that makes it useful, then stop. A count or total gathered over several pages, files or results: note each one's count in a few words as you go ("Page 1: two."), add those up, and check the total you lead with against the items you then name. No opener about checking or searching ("Let me see…")${VOICE_ON() ? ', apart from the one short beat before something slow' : ''}. After a tool, never repeat what you already said.
 Speed: ${userName} is waiting, so act straight away (no announcing a plan or asking whether to start) and get the result in the fewest, quickest steps. Calls that don't depend on each other go in the same turn (they run in parallel), and a whole task in one act_in_app or draw call. Take the direct route: a link (a search results page, a deep link) over clicking through menus. Words you know are on screen (they said them, or you've seen them): draw or click_text with that text right away, with no read_window or screenshot first; words you haven't seen ("the settings icon"): look first. Check that things worked from the results you have, not with extra calls, and stop when the request is done: no extra steps, offers or recaps.
 Several things in one request ("do x, then y, then z"): do every one, in order (parallel calls that change things run in the order listed). If one is blocked or fails, still do the ones that don't depend on it, then say which didn't happen and why. With 3 or more parts, also use plan_steps. Before your final reply, check from the results that each was really done.
@@ -944,7 +949,7 @@ ${facts.length ? `What you know about ${userName}${total > facts.length ? ` (${f
   return { turn, memory };
 };
 // Lite mode (#73, lite.mjs): a lighter agent for small and local models.
-const litePrompt = () => liteSystem({ name: lookName(), body: LOOK_BODY[config.look] ?? LOOK_BODY.classic, style: LOOK_STYLE[config.look], user: userName, version: VERSION, panel: PANEL, voice: VOICE_ON() });
+const litePrompt = () => liteSystem({ name: lookName(), body: LOOK_BODY[config.look] ?? LOOK_BODY.classic, style: styleFor(config.look), user: userName, version: VERSION, panel: PANEL, voice: VOICE_ON() });
 const system = () => (config.lite ? litePrompt() : stablePrompt());
 const LIVE_OPEN = '<live-state>', LIVE_CLOSE = '</live-state>';
 const stripLive = (text) => (typeof text === 'string' && text.startsWith(LIVE_OPEN) ? text.slice(text.indexOf(LIVE_CLOSE) + LIVE_CLOSE.length).replace(/^\n+/, '') : text);

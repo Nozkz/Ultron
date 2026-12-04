@@ -25,8 +25,9 @@ for (const [, id, label] of looks) assert.ok(guide.includes(`['${id}', '${label}
   assert.match(set, /v\.say\(LOOK_GREETINGS\[l\]\)/);
   // Each talks its own way, in the full prompt and in Lite mode, and the prompt names every look.
   assert.ok(looks.every((m) => obj(side, 'LOOK_STYLE')[m[1]]), 'a talking style for every look');
-  assert.match(side, /Personality: \$\{LOOK_STYLE\[config\.look\] \?\? LOOK_STYLE\.classic\}/);
-  assert.match(side, /style: LOOK_STYLE\[config\.look\]/);
+  assert.match(side, /Personality: \$\{styleFor\(config\.look\)\}/);
+  assert.match(side, /LOOK_STYLE\[look\] \?\? LOOK_STYLE\.classic/, 'other looks keep their styles');
+  assert.match(side, /style: styleFor\(config\.look\)/);
   assert.match(side, /You are the only character in this app/);
 }
 

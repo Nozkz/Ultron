@@ -28,3 +28,4 @@
 | Knowledge Center page in the window | missing (research is reachable by voice/chat and in exports) | — |
 | Audit log: append-only (DB triggers), SHA-256 hash chain, every tool call / approval / model call (metadata only), tamper check in self_status | working (tool audit_log) | `audit.test.mjs` |
 | Project continuity: projects table, typed notes (decision/task/issue/progress), briefs, auto-detect from request text or the window in front, brief injected into the turn, Command Center list | working (tools project_set/note/brief/list) | `projects.test.mjs` |
+| Persona file (persona.json: name, address, tone, brevity, signature lines, status keyword) + persona_set tool; honesty rules always appended | working | `persona.test.mjs`, `looks.test.mjs` |

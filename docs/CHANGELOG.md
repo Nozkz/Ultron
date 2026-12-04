@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-04 — Identity
+- `persona.mjs`: ULTRON's identity in one editable file; honesty rules cannot be edited away; `persona_set` changes tone/address/length on request.
+
 ## 2026-12-04 — Project continuity
 - Projects in the vault with typed notes and briefs; the project named in a request or open on screen is loaded into the turn automatically.
 

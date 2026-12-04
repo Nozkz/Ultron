@@ -304,7 +304,7 @@ export function oneYesNoAtATime(ask) {
   };
 }
 
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Roamies isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {}, selfStatus = null, selfReview = null }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Roamies isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {}, selfStatus = null, selfReview = null, persona = null }) {
   // Relative paths (and run_command) start in workdir: ~/Roamies for the chat, its own folder for an agent.
   const at = (p) => { const s = String(p ?? ''); return /^~(?=$|\/|\\)/.test(s) || path.isAbsolute(s) || /^[a-z]:[\\/]/i.test(s) ? s : path.join(workdir, s); };
   const where = workdir === HOME ? "the user's home folder" : `its working folder (${workdir})`;
@@ -1290,6 +1290,12 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       parameters: z.object({}),
       execute: async () => { const all = getVault().listProjects(); return all.length ? all.map((p) => `- ${p.name} (${p.status})${p.goal ? `: ${p.goal}` : ''}${p.path ? ` — ${p.path}` : ''}`).join('\n') : 'No projects saved yet.'; },
     },
+    ...(persona ? [{
+      name: 'persona_set',
+      description: `Change how you come across, when ${userName} asks (e.g. "be more concise", "call me Boss", "less menace"): address, tone, brevity, signature_lines. Only the fields given change; your honesty rules can't be changed. Takes effect from the next reply.`,
+      parameters: z.object({ address: z.string().max(30).optional(), tone: z.string().max(300).optional(), brevity: z.string().max(300).optional(), signature_lines: z.array(z.string().max(80)).max(8).optional() }),
+      execute: async ({ signature_lines: lines, ...rest }) => { const p = persona.set({ ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v != null)), ...(lines ? { signatureLines: lines } : {}) }); return `Persona saved: address "${p.address}"; tone: ${p.tone}; length: ${p.brevity}.`; },
+    }] : []),
     {
       name: 'self_status',
       description: 'Check which of your own capabilities work right now (memory vault, models, Claude Code, agents, routines, voice, wake word, connections, file edits), from live checks. Use it before promising something you might not be able to do, and when asked what you can do or what is broken.',
