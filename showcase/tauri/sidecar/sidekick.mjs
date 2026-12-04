@@ -53,6 +53,7 @@ import { createSpeaker, voiceProblemText, voiceWhy } from './speaker.mjs';
 import { LITE_BUDGET, LITE_TOOLS, LITE_TURNS, liteSystem } from './lite.mjs';
 import { handoffNote } from './quote.mjs';
 import { DELEGATE_MODES, SUBAGENTS, activeCrew, crewText, delegateNote, findSubagent } from './subagents.mjs';
+import { LEGION_SIZE, findLegion, legionText, rank as legionRank } from './legion.mjs';
 import { JOB_KINDS, findModelByName, findModelMention, hybridOn, isChitchat, jobKinds, kindOfTool, parseSpec, pickHeavy, userDefault } from './route.mjs';
 import { becauseOf, createLimits, firstFree, isQuota, limitFrom, untilWords } from './limits.mjs';
 import { SLOTS, isSetting, resolveEffort } from './effort.mjs';
@@ -719,7 +720,15 @@ const agents = createAgents({
   fork, ui, root: agentsRoot(), userName, runner: fileURLToPath(new URL('./agentrun.mjs', import.meta.url)),
   safety: { checkRead, checkWrite, checkOpen, checkLink }, log: (kind, data) => { logLine(kind, data); if (kind === 'agent_end') panel(); }, // a scheduled job's row shows how its run went
   config: {
-    model: agentModel, subagent: (name) => { const s = config.subagents ? findSubagent(name, crewNow()) : null; return s ? { id: s.id, label: s.label, type: s.type, role: s.role, spec: s.spec.spec, slot: s.slot } : null; }, userWords: () => turnWords, openUrl: (u) => openUrl(u), creds: (m) => credsFor(m.provider, m.model), allowActions: () => !!config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow, image: () => turnImage,
+    model: agentModel, subagent: (name) => {
+      if (!config.subagents) return null;
+      const crew = crewNow(), s = findSubagent(name, crew);
+      if (s && SUBAGENTS.some((b) => b.id === String(name).trim().toLowerCase())) return { id: s.id, label: s.label, type: s.type, role: s.role, spec: s.spec.spec, slot: s.slot };
+      // A Legion specialist runs on its base subagent's model, with its own narrow role.
+      const l = findLegion(name), b = l ? crew.find((c) => c.id === l.base) : null;
+      if (b) return { id: l.id, label: l.label, type: b.type, role: l.role, spec: b.spec.spec, slot: b.slot };
+      return s ? { id: s.id, label: s.label, type: s.type, role: s.role, spec: s.spec.spec, slot: s.slot } : null;
+    }, userWords: () => turnWords, openUrl: (u) => openUrl(u), creds: (m) => credsFor(m.provider, m.model), allowActions: () => !!config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow, image: () => turnImage,
     open: (p) => (process.platform === 'win32' ? winOpen(p) : new Promise((r) => execFile(MAC ? 'open' : 'xdg-open', [p], () => r()))),
     reveal: async (p) => reveal(p),
     // Agents (and so scheduled jobs) use the same connections, with the same Always allow (#214).
@@ -731,6 +740,16 @@ const agents = createAgents({
   },
 });
 tools.push(...agents.tools);
+// The Legion (legion.mjs): 100 narrow specialists the chat routes work to, so it stays on the conversation.
+tools.push({
+  name: 'legion_find', description: `Pick the right specialist from the Legion (${LEGION_SIZE} narrow agents) for a job: returns the best few ids with what each does. Then send_agent with subagent set to that id.`,
+  parameters: z.object({ job: z.string().min(1).max(500) }),
+  execute: async ({ job }) => {
+    const on = crewNow().map((c) => c.id), hits = legionRank(job).filter((l) => on.includes(l.base)).slice(0, 4);
+    if (!on.length) return 'No subagents have a model yet, so the Legion is on standby. Turn on subagents and pick models for them (Model → Subagents).';
+    return hits.length ? hits.map((l) => `${l.id} (${l.division}): ${l.hint}`).join('\n') : 'No specialist fits that job well; do it yourself or use a base subagent.';
+  },
+});
 // Connections (mcp.mjs): apps and services through their MCP servers, added only by asking the Roamie. Connected the
 // first time one is needed (or a moment after launch, when some are saved).
 const mcp = createMcp({ secrets, log: (kind, data) => logLine(kind, data) });
@@ -924,6 +943,7 @@ const capabilityChecks = () => [
   { id: 'model', name: 'Chat model', category: 'brain', run: () => (config.model ? { status: 'working', detail: `${config.provider}: ${modelName(config.model)}` } : { status: 'missing', detail: 'no model signed in (Model page)' }) },
   { id: 'claude_code', name: 'Claude Code harness (coding agents)', category: 'brain', run: async () => ((await claudeCodeRoute('anthropic')) ? { status: 'working', detail: 'signed in' } : { status: 'missing', detail: 'needs a Claude sign-in on the Model page' }) },
   { id: 'agents', name: 'Background agents', category: 'agents', run: () => ({ status: 'working', detail: `${agents.running()} running` }) },
+  { id: 'legion', name: 'The Legion', category: 'agents', run: () => { const on = crewNow().map((c) => c.id); return on.length ? { status: 'working', detail: `${LEGION_SIZE} specialists on standby, at most 3 running at once` } : { status: 'degraded', detail: 'needs subagents turned on with models picked' }; } },
   { id: 'scheduler', name: 'Scheduler (routines)', category: 'agents', run: () => { const j = listJobs(); return { status: 'working', detail: `${j.length} routine${j.length === 1 ? '' : 's'}, ${j.filter((x) => x.paused).length} paused` }; } },
   { id: 'voice', name: 'Voice (speech in)', category: 'voice', run: () => (!VOICE_OK ? { status: 'missing', detail: 'no voice helper on this system' } : !config.voice ? { status: 'degraded', detail: 'turned off (Listening page)' } : voiceReady() ? { status: 'working', detail: 'local speech model ready' } : { status: 'degraded', detail: `speech model ${voiceModel.status}` }) },
   { id: 'wake', name: 'Wake word', category: 'voice', run: () => (!WAKE_OK ? { status: 'missing', detail: 'not supported on this system' } : config.wakeWord && config.voice ? { status: 'working', detail: `"Hey ${wakeName(config)}"` } : { status: 'degraded', detail: 'off' }) },
@@ -941,7 +961,7 @@ const selfReviewText = (days = 7) => { const v = vault(); return v ? reviewText(
 // Made once per request. `context` (the latest user message) picks which facts are relevant. → { turn, memory }
 let lastFactIds = [];
 let frontNow = ''; // set just before each request (whereNow)
-const crewLine = () => { const t = crewText(crewNow(), (sp) => modelName(sp.model), config.delegate); return t ? `${t}\n` : ''; };
+const crewLine = () => { const crew = crewNow(), t = crewText(crew, (sp) => modelName(sp.model), config.delegate); if (!t) return ''; const l = legionText(crew.map((c) => c.id)); return `${t}\n${l ? `${l}\n` : ''}`; };
 const livePrompt = (context = '') => {
   const facts = pickFacts(context, 40), total = listFacts().length;
   lastFactIds = facts.map((f) => f.id);
