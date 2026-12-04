@@ -1,0 +1,110 @@
+/* ULTRON design tokens and glass system. Obsidian, graphite, silver; crimson only for activity, focus and alerts.
+   Glass is thin and clear with a specular top-left rim; content stays readable (text contrast >= 4.5:1). */
+:root {
+  --obsidian: #050506; --graphite: #14151a; --steel: #8b9099; --silver: #e9ecf1; --ink-2: #b4b9c3; --ink-3: #8a909b;
+  --crimson: #e0182f; --crimson-hi: #ff3b4e; --ok: #9fe3b8; --warn: #ffb36b;
+  --glass: rgba(22, 23, 28, 0.46); --glass-hi: rgba(255, 255, 255, 0.06);
+  --rim: inset 1px 1px 0 rgba(255, 255, 255, 0.20), inset -1px -1px 0 rgba(255, 255, 255, 0.04), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.85);
+  --r-lg: 22px; --r-md: 14px; --r-sm: 10px;
+  --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.36, .64, 1);
+  --sans: "Segoe UI Variable Text", "Segoe UI", "SF Pro Text", Inter, system-ui, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", "SF Pro Display", Inter, system-ui, sans-serif;
+  --mono: "Cascadia Mono", "SF Mono", Consolas, ui-monospace, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { font: 400 13px/1.45 var(--sans); color: var(--silver); background: var(--obsidian); -webkit-font-smoothing: antialiased; user-select: none; }
+body.shut { opacity: 0; }
+body { transition: opacity .35s var(--ease); }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--crimson-hi); outline-offset: 2px; }
+
+.glass {
+  background: linear-gradient(150deg, var(--glass-hi), rgba(255, 255, 255, 0) 42%), var(--glass);
+  -webkit-backdrop-filter: blur(24px) saturate(170%); backdrop-filter: blur(24px) saturate(170%);
+  box-shadow: var(--rim), var(--shadow);
+}
+
+/* Top bar: a thin floating glass strip. */
+.bar { position: fixed; top: 10px; left: 10px; right: 10px; height: 40px; border-radius: 13px; z-index: 5;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 8px 0 14px; -webkit-app-region: drag; view-transition-name: bar; }
+.brand { display: flex; align-items: center; gap: 9px; }
+.mark { width: 12px; height: 12px; transform: rotate(45deg); border-radius: 2px; background: linear-gradient(135deg, #fff 0%, var(--crimson-hi) 45%, #6d0715 100%); box-shadow: 0 0 12px rgba(255, 59, 78, .7); }
+.word { font: 600 13px/1 var(--display); letter-spacing: .38em; }
+.status { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.status .dim { color: var(--ink-3); font-weight: 400; }
+.sep { color: var(--ink-3); }
+.pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--steel); }
+body[data-state]:not([data-state="idle"]):not([data-state="error"]) .pulse { background: var(--crimson-hi); animation: ping 1.4s var(--ease) infinite; }
+body[data-state="error"] .pulse { background: var(--warn); border-radius: 1px; transform: rotate(45deg); }
+@keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(255, 59, 78, .7); } 100% { box-shadow: 0 0 0 9px rgba(255, 59, 78, 0); } }
+.bar-right { justify-self: end; display: flex; align-items: center; gap: 6px; -webkit-app-region: no-drag; }
+.meter { font: 500 11px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-2); padding: 5px 8px; border-radius: 8px; background: rgba(255, 255, 255, .04); }
+.meter .k { color: var(--ink-3); margin-right: 6px; letter-spacing: .08em; }
+.preview-tag { font: 600 10px/1 var(--mono); letter-spacing: .1em; color: var(--warn); padding: 5px 8px; border: 1px solid rgba(255, 179, 107, .35); border-radius: 8px; }
+.icon { width: 30px; height: 30px; border: 0; border-radius: 9px; background: transparent; display: grid; place-items: center; cursor: pointer; transition: background .2s var(--ease); }
+.icon:hover { background: rgba(255, 255, 255, .08); }
+.icon svg { width: 16px; height: 16px; fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-linecap: round; }
+#to-settings svg path { fill: var(--ink-2); stroke: none; }
+
+/* Stage: the face. In Face Mode it fills the window; in the Command Center it floats to the left column. */
+main { position: absolute; inset: 0; }
+.stage { position: absolute; inset: 56px 0 96px 0; display: grid; place-items: center; view-transition-name: face; transition: inset .6s var(--ease); }
+#face { width: min(78vmin, 640px); height: min(78vmin, 640px); }
+.caption { position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%); margin: 0; max-width: 70%; text-align: center;
+  font: 400 15px/1.4 var(--display); color: var(--ink-2); letter-spacing: .01em; min-height: 1.4em; }
+body.mode-command .stage { inset: 58px auto 96px 10px; width: 30%; }
+body.mode-command #face { width: min(28vw, 360px); height: min(28vw, 360px); }
+
+/* Command Center: a bento of spatial tiles. */
+.command { position: absolute; inset: 60px 12px 98px calc(30% + 20px); display: grid; gap: 12px;
+  grid-template-columns: repeat(3, 1fr); grid-template-rows: 1.2fr 1fr; grid-template-areas: "act act mem" "tasks jobs conn"; }
+.command[hidden] { display: none; }
+.tile { border-radius: var(--r-lg); padding: 14px 16px; overflow: hidden; display: flex; flex-direction: column; min-height: 0;
+  animation: rise .55s var(--spring) both; }
+.tile:nth-child(2) { animation-delay: .04s; } .tile:nth-child(3) { animation-delay: .08s; } .tile:nth-child(4) { animation-delay: .12s; } .tile:nth-child(5) { animation-delay: .16s; } .tile:nth-child(6) { animation-delay: .2s; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.98); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+.tile h2 { margin: 0 0 10px; font: 600 11px/1 var(--display); letter-spacing: .22em; text-transform: uppercase; color: var(--ink-3); }
+.t-activity { grid-area: act; } .t-memory { grid-area: mem; } .t-tasks { grid-area: tasks; } .t-jobs { grid-area: jobs; } .t-conn { grid-area: conn; }
+.t-usage { display: none; }
+@media (min-height: 760px) { .command { grid-template-rows: 1.2fr 1fr .8fr; grid-template-areas: "act act mem" "tasks jobs conn" "usage usage usage"; } .t-usage { display: flex; grid-area: usage; } }
+ol, ul { list-style: none; margin: 0; padding: 0; overflow: auto; }
+.feed li { display: grid; grid-template-columns: 38px 1fr; gap: 10px; padding: 7px 0; border-top: 1px solid rgba(255, 255, 255, .05); }
+.feed li:first-child { border-top: 0; }
+.when { font: 500 11px/1.6 var(--mono); color: var(--ink-3); }
+.what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev.bad .what { color: var(--warn); } .ev.ask .what { color: var(--ink-2); font-style: italic; }
+.rows li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid rgba(255, 255, 255, .05); }
+.rows li:first-child { border-top: 0; }
+.rows li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rows li.late > span:first-child { color: var(--warn); }
+.meta { color: var(--ink-3); font: 500 11px/1 var(--mono); white-space: nowrap; }
+.empty { color: var(--ink-3); justify-content: flex-start !important; }
+.chip { font: 500 10px/1 var(--mono); padding: 4px 7px; border-radius: 6px; background: rgba(255, 255, 255, .06); color: var(--ink-2); text-transform: capitalize; }
+.chip.connected { color: var(--ok); } .chip.error, .chip.needs-login { color: var(--warn); }
+.x { border: 0; background: transparent; color: var(--ink-3); font-size: 11px; cursor: pointer; padding: 3px 6px; border-radius: 6px; opacity: 0; transition: opacity .2s; }
+.rows li:hover .x, .x:focus-visible { opacity: 1; } .x:hover { color: var(--crimson-hi); background: rgba(255, 59, 78, .1); }
+.usage { display: flex; align-items: flex-end; gap: 20px; flex: 1; }
+.big span { font: 300 34px/1 var(--display); } .big small { display: block; color: var(--ink-3); margin-top: 4px; }
+.bars { flex: 1; height: 100%; display: flex; align-items: flex-end; gap: 4px; }
+.bars i { flex: 1; border-radius: 3px 3px 1px 1px; background: linear-gradient(180deg, rgba(255, 59, 78, .8), rgba(255, 59, 78, .15)); }
+
+/* Dock: floating glass with magnifying icons, like a desktop dock. */
+.dock { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: flex-end; gap: 4px; padding: 7px; border-radius: 20px; z-index: 5; view-transition-name: dock; }
+.d { width: 64px; padding: 8px 0 6px; border: 0; border-radius: 14px; background: transparent; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer;
+  transition: transform .25s var(--spring), background .2s var(--ease); transform-origin: 50% 100%; }
+.d svg { width: 22px; height: 22px; fill: none; stroke: var(--silver); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.d span { font-size: 10.5px; color: var(--ink-2); }
+.d:hover { transform: translateY(-4px) scale(1.12); background: rgba(255, 255, 255, .07); }
+.d:hover + .d, .d:has(+ .d:hover) { transform: translateY(-2px) scale(1.05); }
+.d:active { transform: scale(.96); }
+.d:disabled { opacity: .4; pointer-events: none; }
+.d[hidden] { display: none; }
+.d.mode[aria-pressed="true"] { background: rgba(255, 59, 78, .14); box-shadow: inset 0 0 0 1px rgba(255, 59, 78, .35); }
+.d.mode[aria-pressed="true"] svg { stroke: var(--crimson-hi); }
+.dock-sep { width: 1px; align-self: stretch; margin: 6px 4px; background: rgba(255, 255, 255, .1); }
+
+::view-transition-group(*) { animation-duration: .55s; animation-timing-function: var(--ease); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

@@ -65,6 +65,17 @@
     const s = ctx.createLinearGradient(0, sweep - 60, 0, sweep + 60);
     s.addColorStop(0, 'rgba(255,40,60,0)'); s.addColorStop(0.5, `rgba(255,40,60,${0.05 * mood.glow * mood.warm})`); s.addColorStop(1, 'rgba(255,40,60,0)');
     ctx.fillStyle = s; ctx.fillRect(0, sweep - 60, w, 120);
+    // Fine perspective grid on the floor and a slow light sweep across it: the space ULTRON sits in.
+    ctx.globalCompositeOperation = 'source-over';
+    const hz = h * 0.66, vx = w / 2 - px.x * 24;
+    ctx.strokeStyle = `rgba(200,205,215,${0.035 * mood.glow})`; ctx.lineWidth = 1;
+    for (let i = -12; i <= 12; i++) { ctx.beginPath(); ctx.moveTo(vx + i * w * 0.02, hz); ctx.lineTo(vx + i * w * 0.22, h); ctx.stroke(); }
+    for (let j = 1; j <= 8; j++) { const y = hz + (h - hz) * Math.pow(j / 8, 2.2); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+    const sx = ((t * 0.04) % 1.6 - 0.3) * w;
+    const sg = ctx.createLinearGradient(sx - 120, 0, sx + 120, 0);
+    sg.addColorStop(0, 'rgba(255,60,80,0)'); sg.addColorStop(0.5, `rgba(255,60,80,${0.04 * mood.glow})`); sg.addColorStop(1, 'rgba(255,60,80,0)');
+    ctx.fillStyle = sg; ctx.fillRect(sx - 120, hz, 240, h - hz);
+    ctx.globalCompositeOperation = 'lighter';
     for (const d of dots) {
       d.y -= dt * 0.006 * d.z * mood.speed; if (d.y < -0.02) { d.y = 1.02; d.x = Math.random(); }
       const x = d.x * w + px.x * 30 * d.z, y = d.y * h + px.y * 30 * d.z;
