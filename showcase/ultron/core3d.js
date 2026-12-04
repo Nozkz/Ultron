@@ -122,7 +122,8 @@ export function mountCore(canvas, { count = 2400 } = {}) {
   });
   canvas.addEventListener('dblclick', () => canvas.dispatchEvent(new CustomEvent('core-open', { bubbles: true })));
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoomGoal = Math.max(-0.9, Math.min(0.9, zoomGoal + e.deltaY * -0.0015)); start(); }, { passive: false });
-  let t = 0, last = 0, raf = 0;
+  let t = 0, last = 0, raf = 0, surge = 0; // surge: real intake, decays on its own
+
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   function draw(dt) {
     for (const k of NUM) cur[k] += (goal[k] - cur[k]) * Math.min(1, dt * 3);
@@ -134,7 +135,7 @@ export function mountCore(canvas, { count = 2400 } = {}) {
     for (let i = 0; i < count; i++) {
       const bx = base[i * 3], by = base[i * 3 + 1], bz = base[i * 3 + 2];
       const n = 0.6 * Math.sin(bx * 2.2 + t * 1.1 + seed[i] * 0.15) * Math.cos(by * 1.9 - t * 0.9) + 0.4 * Math.sin(seed[i] + t * 2.3);
-      let r = 1 + cur.wave * 0.6 * n + (name === 'speaking' ? 0.04 * Math.sin(t * 12 + by * 6) : 0), glow = 0.8 + 0.3 * Math.sin(seed[i] * 3 + t * 2);
+      let r = 1 + cur.wave * 0.6 * n + (name === 'speaking' ? 0.04 * Math.sin(t * 12 + by * 6) : 0), glow = 0.8 + 0.3 * Math.sin(seed[i] * 3 + t * 2) + surge * 0.9 * Math.max(0, Math.sin(by * 9 - t * 8));
       for (const rp of ripples) {
         const age = (nowMs - rp.t0) / 1000, ang = Math.acos(Math.max(-1, Math.min(1, bx * rp.at.x + by * rp.at.y + bz * rp.at.z)));
         const front = Math.exp(-(((ang - age * 2.4) / 0.18) ** 2)) * Math.max(0, 1 - age / 1.8);
@@ -154,7 +155,8 @@ export function mountCore(canvas, { count = 2400 } = {}) {
     zoom += (zoomGoal - zoom) * Math.min(1, dt * 6); camera.position.z = 4.2 - zoom;
     lattice.rotation.x -= dt * cur.spd; lattice.rotation.y += dt * cur.spd * 1.3;
     const beat = 1 + 0.08 * Math.sin(t * (name === 'executing' ? 9 : 3));
-    heart.scale.setScalar(0.55 * cur.heart * beat); heart.material.opacity = Math.min(1, 0.5 + 0.35 * cur.heart);
+    surge *= Math.pow(0.5, dt); group.rotation.y += dt * surge * 2.5;
+    heart.scale.setScalar(0.55 * cur.heart * beat * (1 + surge * 1.2)); heart.material.opacity = Math.min(1, 0.5 + 0.35 * cur.heart);
     halo.material.opacity = 0.28 + 0.16 * cur.heart;
     orbits.forEach((o, k) => { o.rotation.y += dt * cur.spd * (k % 2 ? -0.5 : 0.7); });
     for (let i = 0; i < SN; i++) {
@@ -170,11 +172,11 @@ export function mountCore(canvas, { count = 2400 } = {}) {
     raf = 0;
     if (document.hidden || !canvas.isConnected) return;
     const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
-    const fps = spin.drag || hovering || ripples.length || Math.abs(spin.vx) > 1e-4 ? 60 : goal.fps;
+    const fps = surge > 0.03 || spin.drag || hovering || ripples.length || Math.abs(spin.vx) > 1e-4 ? 60 : goal.fps;
     if (dt === 0 || dt >= 1 / fps - 0.002) { draw(dt); last = now; }
     if (!reduce.matches) raf = requestAnimationFrame(frame);
   }
   const start = () => { if (!raf && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } };
   document.addEventListener('visibilitychange', start); start();
-  return { setState(s) { name = LOOK[s] ? s : 'idle'; goal = LOOK[name]; start(); }, get state() { return name; } };
+  return { intake(a) { surge = Math.min(1.5, surge + a); start(); }, setState(s) { name = LOOK[s] ? s : 'idle'; goal = LOOK[name]; start(); }, get state() { return name; } };
 }

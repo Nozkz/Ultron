@@ -40,3 +40,4 @@
 | Knowledge page (topics, findings with publisher/dates/stance, single-source and re-check badges, sources open in the browser through the URL safety check) | working | `vaultpage.test.mjs` (knowledge), Playwright |
 | Command palette Ctrl+K (pages, actions, self-check, memory search) | working | Playwright |
 | Holographic core (crimson, interactive) | Working (UI) | three.js particle sphere + HUD rings replace the face; drag to spin, hover glow, click ripple → Ask, double-click → Command Center, wheel zoom. Old face.js/head3d.js no longer loaded. |
+| Intake-driven core animation | Working (UI) | Rays, glyph rings, infalling motes and core surge fire only on measured changes in the app's state (tokens used, memories saved, research topics added, actions logged, new status). They decay to rest when nothing comes in, and an "INTAKE · reason" label says why the core moved. The glyphs are original procedural shapes. |

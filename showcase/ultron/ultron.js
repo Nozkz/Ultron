@@ -204,12 +204,24 @@
     $('ram').textContent = tele?.ram?.pct == null ? '—' : `${Math.round(tele.ram.pct)}%`;
   };
 
+  // Intake: translate real changes in the app's state into the core's flare. Nothing here is invented:
+  // each pulse is a measured delta (tokens used, memories saved, research topics, actions logged).
+  const seen = { tokens: null, mem: null, recent: null, topics: null, status: '' };
+  const pulse = (amt, label) => window.UltronHUD?.intake?.(amt, label);
+  function intakeFrom(s) {
+    const tok = s.usage?.tokens ?? null, mem = s.vault?.total ?? null, rec = s.recent?.[0]?.at ?? null, st = s.busy ? String(s.status?.text ?? '') : '';
+    if (seen.tokens != null && tok > seen.tokens) pulse(Math.min(0.8, (tok - seen.tokens) / 4000), `${tok - seen.tokens} tokens`);
+    if (seen.mem != null && mem > seen.mem) pulse(0.6, `${mem - seen.mem} new memor${mem - seen.mem === 1 ? 'y' : 'ies'}`);
+    if (seen.recent != null && rec && rec !== seen.recent) pulse(0.35, (s.recent[0].text || 'activity').slice(0, 40));
+    if (st && st !== seen.status) pulse(0.25, st.slice(0, 40));
+    Object.assign(seen, { tokens: tok, mem, recent: rec, status: st });
+  }
   window.__panel = (m) => {
     if (m.kind === 'telemetry') { tele = m.t; setTele(); }
     else if (m.kind === 'vault') renderVault(m);
-    else if (m.kind === 'knowledge') renderTopics(m);
+    else if (m.kind === 'knowledge') { if (seen.topics != null && m.topics?.length > seen.topics) pulse(0.7, 'new research'); seen.topics = m.topics?.length ?? 0; renderTopics(m); }
     else if (m.kind === 'knowledge_topic') renderTopic(m);
-    else if (m.kind === 'state') { state = m.state; render(); }
+    else if (m.kind === 'state') { state = m.state; intakeFrom(state); render(); }
   };
   window.__panelOpen = () => { body.classList.remove('shut'); };
   window.__panelShut = () => { body.classList.add('shut'); };
