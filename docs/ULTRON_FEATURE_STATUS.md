@@ -36,3 +36,4 @@
 | Dollar-cost meter | not built (sign-in plans have no per-call price; would need a price table per model) | — |
 | Modules (sidecar/modules/): trading research — journal, paper trades with point-value P&L, stats (win rate, profit factor, drawdown), disclaimer on every answer, no order tools; reselling — inventory, listing drafts, profit; content studio — video ideas and script packs with a board of what each still needs | working (tools) | `modules.test.mjs` |
 | Module pages in the window | missing (modules reachable by chat/voice) | — |
+| Prompt-injection guard: web/file reads scanned for instruction-like text (warning prepended, audited as security); after an untrusted read, write_file/run_command/open/code tasks need a yes for the rest of the turn | working | `injection.test.mjs` |

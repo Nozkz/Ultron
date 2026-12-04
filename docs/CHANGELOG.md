@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-04 — M12 injection guard
+- `injection.mjs` + tool wrapping: scan untrusted content, taint the turn, ask before outward actions; flagged content logged in the audit chain.
+
 ## 2026-12-04 — M11 modules
 - Module framework (records table in the vault, `modules/index.mjs`) with trading research (paper only), reselling and the What If? content studio.
 

@@ -15,6 +15,7 @@ import { plain } from './intro.mjs';
 import { linuxSession, seesPointer } from './platform.mjs';
 import { evidenceReport, openVault, projectBriefText, vaultLine, KINDS as VAULT_KINDS } from './vault.mjs';
 import { moduleTools } from './modules/index.mjs';
+import { injectionWarning, OUTWARD, scanInjection, UNTRUSTED_READS } from './injection.mjs';
 import { diffSummary, prepareWorktree, removeWorktree, runChecks, verifyText } from './codeharness.mjs';
 import { DIR as STORE_DIR, readJson, writeJson, addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
@@ -1507,5 +1508,28 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     const b = r?.window?.bounds;
     return Array.isArray(b) && b.length === 4 && b.every(Number.isFinite) ? b : null;
   }
-  return { tools, hands, whereNow, frontNow, frontBounds, ink: inkEvents, nextTurn: () => ++turn };
+  // Injection guard: untrusted reads are scanned and taint the turn; while tainted, outward tools ask first.
+  let taintedTurn = -1;
+  const guarded = tools.map((t) => {
+    if (UNTRUSTED_READS.has(t.name)) return { ...t, execute: async (args, ctx) => {
+      const out = await t.execute(args, ctx);
+      taintedTurn = turn;
+      const text = typeof out === 'string' ? out : Array.isArray(out?.content) ? out.content.map((c) => c.text ?? '').join('\n') : '';
+      const scan = scanInjection(text);
+      if (!scan.flagged) return out;
+      try { getVault().appendAudit({ kind: 'security', name: `injection flagged in ${t.name}`, detail: scan.patterns.join(', ') }); } catch {}
+      const warn = injectionWarning(t.name === 'web_fetch' || t.name === 'web_search' ? 'web content' : 'content', scan.patterns);
+      if (typeof out === 'string') return warn + out;
+      if (Array.isArray(out?.content)) return { ...out, content: [{ type: 'text', text: warn }, ...out.content] };
+      return out;
+    } };
+    if (OUTWARD.has(t.name)) return { ...t, execute: async (args, ctx) => {
+      if (taintedTurn === turn && !(await confirm(`This request read web or file content first, so I check before acting: allow ${t.name.replace(/_/g, ' ')}?`, ctx))) {
+        throw new Error(`${userName} said no. (Untrusted content was read this turn, so outward actions need a yes.)`);
+      }
+      return t.execute(args, ctx);
+    } };
+    return t;
+  });
+  return { tools: guarded, hands, whereNow, frontNow, frontBounds, ink: inkEvents, nextTurn: () => ++turn };
 }
