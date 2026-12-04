@@ -14,6 +14,7 @@ import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, creat
 import { plain } from './intro.mjs';
 import { linuxSession, seesPointer } from './platform.mjs';
 import { evidenceReport, openVault, projectBriefText, vaultLine, KINDS as VAULT_KINDS } from './vault.mjs';
+import { moduleTools } from './modules/index.mjs';
 import { diffSummary, prepareWorktree, removeWorktree, runChecks, verifyText } from './codeharness.mjs';
 import { DIR as STORE_DIR, readJson, writeJson, addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
@@ -27,6 +28,8 @@ let vault = null;
 const CODE_TASKS = () => path.join(STORE_DIR, 'code-tasks.json');
 const loadCodeTasks = () => readJson(CODE_TASKS())?.tasks ?? [];
 const saveCodeTasks = (tasks) => writeJson(CODE_TASKS(), { tasks: tasks.slice(-50) });
+// Modules get the vault lazily (opened on their first call, not when the tools are made).
+const lazyVault = new Proxy({}, { get: (_, k) => (...a) => getVault()[k](...a) });
 export const getVault = () => (vault ??= openVault(process.env.ULTRON_VAULT || path.join(STORE_DIR, 'vault.db')));
 export const expand = (p) => path.resolve(String(p).replace(/^~(?=$|\/|\\)/, HOME));
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + `\n…(${s.length - n} more characters)` : s);
@@ -1315,6 +1318,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       parameters: z.object({ daily_tokens: z.number().int().min(0).max(1e9).optional() }),
       execute: async ({ daily_tokens: n }, ctx) => { if (n == null) return budget.get(); if (isRemote()) throw new Error('The budget can only be changed at the PC.'); return budget.set(n || null); },
     }] : []),
+    ...moduleTools(lazyVault),
     {
       name: 'self_status',
       description: 'Check which of your own capabilities work right now (memory vault, models, Claude Code, agents, routines, voice, wake word, connections, file edits), from live checks. Use it before promising something you might not be able to do, and when asked what you can do or what is broken.',

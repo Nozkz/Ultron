@@ -93,6 +93,15 @@ CREATE TABLE IF NOT EXISTS projects (
   updated INTEGER NOT NULL,
   opened INTEGER
 );
+CREATE TABLE IF NOT EXISTS records (
+  id TEXT PRIMARY KEY,
+  module TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  data TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  updated INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS records_mk ON records(module, kind, created);
 CREATE TABLE IF NOT EXISTS outcomes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at INTEGER NOT NULL,
@@ -193,7 +202,7 @@ export function openVault(file) {
   /** One hop through the relation graph, both directions. */
   const related = (id) => db.prepare(`SELECT m.*, r.type FROM relations r JOIN memories m ON m.id = CASE WHEN r.from_id = ? THEN r.to_id ELSE r.from_id END
     WHERE r.from_id = ? OR r.to_id = ?`).all(id, id, id);
-  const exportAll = () => ({ version: 1, exported: new Date(now()).toISOString(), memories: db.prepare('SELECT * FROM memories ORDER BY recorded_at').all(), relations: db.prepare('SELECT * FROM relations').all(), claims: db.prepare('SELECT * FROM claims ORDER BY retrieved').all() });
+  const exportAll = () => ({ version: 1, exported: new Date(now()).toISOString(), memories: db.prepare('SELECT * FROM memories ORDER BY recorded_at').all(), relations: db.prepare('SELECT * FROM relations').all(), claims: db.prepare('SELECT * FROM claims ORDER BY retrieved').all(), records: db.prepare('SELECT * FROM records ORDER BY created').all() });
   function importAll(data) {
     const ins = db.prepare(`INSERT OR IGNORE INTO memories (id, kind, key, content, project, source, stated_by, confidence, importance, pinned, valid_from, valid_to, recorded_at, superseded_by)
       VALUES (@id, @kind, @key, @content, @project, @source, @stated_by, @confidence, @importance, @pinned, @valid_from, @valid_to, @recorded_at, @superseded_by)`);
@@ -296,6 +305,26 @@ export function openVault(file) {
     const t = String(text ?? '').toLowerCase(); if (!t) return [];
     return listProjects().filter((p) => (p.name.length >= 3 && t.includes(p.name)) || (p.path && (() => { const b = String(p.path).replace(/[\\/]+$/, '').split(/[\\/]/).pop()?.toLowerCase(); return b && b.length >= 3 && t.includes(b); })()));
   }
+
+  // ---- module records: each domain module keeps its own typed rows (JSON) in its own scope ----
+  const recRow = (r) => (r ? { ...r, data: JSON.parse(r.data) } : null);
+  function recordAdd(module, kind, data) {
+    const txt = JSON.stringify(data ?? {});
+    if (looksSecret(txt)) throw new Error('That looks like a secret; not stored.');
+    if (txt.length > 20_000) throw new Error('Record too large.');
+    const id = `r_${Date.now().toString(36)}${randomBytes(3).toString('hex')}`, t = now();
+    db.prepare('INSERT INTO records (id, module, kind, data, created, updated) VALUES (?, ?, ?, ?, ?, ?)').run(id, module, kind, txt, t, t);
+    return recRow(db.prepare('SELECT * FROM records WHERE id = ?').get(id));
+  }
+  function recordUpdate(module, id, patch) {
+    const r = db.prepare('SELECT * FROM records WHERE id = ? AND module = ?').get(id, module); if (!r) return null;
+    const data = { ...JSON.parse(r.data), ...patch }, txt = JSON.stringify(data);
+    if (looksSecret(txt)) throw new Error('That looks like a secret; not stored.');
+    db.prepare('UPDATE records SET data = ?, updated = ? WHERE id = ?').run(txt, now(), id);
+    return recRow(db.prepare('SELECT * FROM records WHERE id = ?').get(id));
+  }
+  const recordList = (module, kind, { limit = 100 } = {}) => db.prepare('SELECT * FROM records WHERE module = ? AND kind = ? ORDER BY created DESC LIMIT ?').all(module, kind, limit).map(recRow);
+  const recordRemove = (module, id) => db.prepare('DELETE FROM records WHERE id = ? AND module = ?').run(id, module).changes > 0;
   const setPinned = (id, on) => db.prepare('UPDATE memories SET pinned = ? WHERE id = ?').run(on ? 1 : 0, id).changes > 0;
   const stats = () => db.prepare('SELECT COUNT(*) AS total, SUM(valid_to IS NULL) AS current, SUM(valid_to IS NOT NULL) AS past FROM memories').get();
   /** Consistent copy of the whole vault to `file` (works while open). */
@@ -338,7 +367,7 @@ export function openVault(file) {
   }
 
   const raw = db; // for tests that try to tamper; never used by the app
-  return { _db: raw, upsertProject, getProject, listProjects, projectNote, projectBrief, projectsIn, appendAudit, auditRecent, verifyAudit, addClaim, topicClaims, findClaims, topicEvidence, dueForReview, setPinned, recordOutcome, rateOutcome, outcomes, outcomeStats, forgetKey, importLegacyFacts, remember, forget, search, history, current, relate, related, get, exportAll, importAll, stats, backup, close: () => db.close() };
+  return { _db: raw, recordAdd, recordUpdate, recordList, recordRemove, upsertProject, getProject, listProjects, projectNote, projectBrief, projectsIn, appendAudit, auditRecent, verifyAudit, addClaim, topicClaims, findClaims, topicEvidence, dueForReview, setPinned, recordOutcome, rateOutcome, outcomes, outcomeStats, forgetKey, importLegacyFacts, remember, forget, search, history, current, relate, related, get, exportAll, importAll, stats, backup, close: () => db.close() };
 }
 
 /** One line per memory for the model's context, with provenance the user can see. */

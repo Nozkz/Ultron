@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-04 — M11 modules
+- Module framework (records table in the vault, `modules/index.mjs`) with trading research (paper only), reselling and the What If? content studio.
+
 ## 2026-12-04 — Budget guard
 - `budget.mjs`: daily token budget with warn/stop in the turn loop; `budget` tool to read or set it (not from the phone).
 

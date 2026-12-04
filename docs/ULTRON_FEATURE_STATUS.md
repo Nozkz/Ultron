@@ -34,3 +34,5 @@
 | 3D head (WebGL, three.js r181 vendored): sculpted android head (scripts/make_head.py → ultron/assets/ultron-head.glb), shader-drawn eyes/plate/joints/seam/core, scan line, state-driven emissive and motion; 2D rings/orbit/voice band around it; 2D face fallback without WebGL | working (rendered in headless Chromium); plate reflections need tuning on a real GPU | Playwright render, no errors |
 | Daily token budget for cloud models: off by default, warning at 80% once a day, hard stop at 100% until midnight (local models never stopped), blocked requests audited; tool `budget` | working | `budget.test.mjs` |
 | Dollar-cost meter | not built (sign-in plans have no per-call price; would need a price table per model) | — |
+| Modules (sidecar/modules/): trading research — journal, paper trades with point-value P&L, stats (win rate, profit factor, drawdown), disclaimer on every answer, no order tools; reselling — inventory, listing drafts, profit; content studio — video ideas and script packs with a board of what each still needs | working (tools) | `modules.test.mjs` |
+| Module pages in the window | missing (modules reachable by chat/voice) | — |
