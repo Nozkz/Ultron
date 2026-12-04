@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-04 — M5 code harness
+- `codeharness.mjs` + tools: every coding task gets its own branch and worktree; checks run by ULTRON through the safety gate; results and branch remembered in the vault; merging stays with the user.
+
 ## 2026-12-04 — Memory Vault page
 - Vault page in the ULTRON window (dock: Vault): search, kind filters, history, pin, forget, add, export (JSON + Markdown), backup; all through `vaultpage.mjs` to the real vault.
 

@@ -23,3 +23,4 @@
 | Nightly self-review + World briefing routines | working as scheduled background agents (need a signed-in model; cost model tokens) | seeded on first start |
 | Self-repair that changes code | not built: proposals only, by design (directive B16) | — |
 | Memory Vault page (search, kinds, history, pin, forget, add, export JSON+Markdown, backup) | working | `vaultpage.test.mjs`, Playwright render |
+| Code harness: task on its own branch + worktree, ULTRON runs acceptance checks, diff report, never merges | working (tools code_task_start/verify/list/discard) | `codeharness.test.mjs` (real git repo) |

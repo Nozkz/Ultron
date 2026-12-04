@@ -14,7 +14,8 @@ import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, creat
 import { plain } from './intro.mjs';
 import { linuxSession, seesPointer } from './platform.mjs';
 import { openVault, vaultLine, KINDS as VAULT_KINDS } from './vault.mjs';
-import { DIR as STORE_DIR, addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
+import { diffSummary, prepareWorktree, removeWorktree, runChecks, verifyText } from './codeharness.mjs';
+import { DIR as STORE_DIR, readJson, writeJson, addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
 import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
 import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkillFile, saveSkill, screenSkill, skillFiles } from './skills.mjs';
@@ -22,6 +23,10 @@ import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkil
 const HOME = os.homedir();
 // The Memory Vault opens on first use (one SQLite file next to the rest of the app's data).
 let vault = null;
+// Code tasks (codeharness.mjs) survive restarts in one small file next to the app's data.
+const CODE_TASKS = () => path.join(STORE_DIR, 'code-tasks.json');
+const loadCodeTasks = () => readJson(CODE_TASKS())?.tasks ?? [];
+const saveCodeTasks = (tasks) => writeJson(CODE_TASKS(), { tasks: tasks.slice(-50) });
 export const getVault = () => (vault ??= openVault(process.env.ULTRON_VAULT || path.join(STORE_DIR, 'vault.db')));
 export const expand = (p) => path.resolve(String(p).replace(/^~(?=$|\/|\\)/, HOME));
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + `\n…(${s.length - n} more characters)` : s);
@@ -1176,6 +1181,63 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       name: 'forget_fact', description: 'Delete a saved fact that is wrong or that the user asks you to forget. Ids are in the memory section of the <live-state> block.',
       parameters: z.object({ id: z.string() }),
       execute: async ({ id }) => { const f = await forgetFact(id); if (!f) throw new Error(`No fact with id ${id}.`); try { getVault().forgetKey(`fact:${id}`); } catch {} return `Forgot: ${f.text}`; },
+    },
+    {
+      name: 'code_task_start',
+      description: `Start a coding task safely: makes a new git branch (ultron/<date>-<title>) in its own worktree folder from the repository's current commit, so ${userName}'s checkout is never touched. Then send_agent a maker with the worktree path as the place to work (tell it to commit there), or work in it yourself. checks: the commands that prove it works (e.g. "npm test"), run later by code_task_verify. Returns the branch and folder.`,
+      parameters: z.object({ repo: z.string(), title: z.string().min(2).max(60), checks: z.array(z.string().max(300)).max(5).optional() }),
+      execute: async ({ repo, title, checks = [] }) => {
+        if (!allowActions()) throw new Error(actionsOff);
+        const r = checkRead(expand(repo), HOME);
+        if (r.level === BLOCK) throw new Error(`Blocked for safety: ${r.reason}`);
+        const t = await prepareWorktree(r.path ?? expand(repo), title);
+        const w = checkWrite(path.join(t.dir, 'x'), HOME);
+        if (w.level === BLOCK) { await removeWorktree(t.repo, t.dir, t.branch, { deleteBranch: true }).catch(() => {}); throw new Error(`Can't work there: ${w.reason}`); }
+        const tasks = loadCodeTasks(); tasks.push({ ...t, title, checks, started: Date.now(), state: 'working' }); await saveCodeTasks(tasks);
+        try { getVault().remember({ content: `Code task "${title}" on branch ${t.branch} in ${t.dir} (repo ${t.repo})`, kind: 'project', key: `code task ${t.branch}`, source: 'code_task_start', statedBy: 'inferred', importance: 0.6 }); } catch {}
+        return `Branch ${t.branch} ready in ${t.dir} (from ${t.base.slice(0, 8)} of ${t.repo}). Work there and commit there; then call code_task_verify with branch "${t.branch}".`;
+      },
+    },
+    {
+      name: 'code_task_verify',
+      description: 'Run a code task\'s acceptance checks in its worktree (ULTRON runs them, not the agent that did the work) and report pass/fail with the diff. Never call a coding task done unless this passed. checks: replaces the ones given at start.',
+      parameters: z.object({ branch: z.string(), checks: z.array(z.string().max(300)).max(5).optional() }),
+      executionMode: 'sequential', timeoutMs: 15 * 60_000,
+      execute: async ({ branch, checks }, ctx) => {
+        if (!allowActions()) throw new Error(actionsOff);
+        const tasks = loadCodeTasks(), t = tasks.find((x) => x.branch === branch);
+        if (!t) throw new Error(`No code task on branch ${branch}. Start one with code_task_start.`);
+        const cmds = checks?.length ? checks : t.checks;
+        for (const c of cmds) {
+          const v = classifyCommand(c, HOME, { exists: existsSync, cwd: t.dir, own });
+          if (v.level === BLOCK) throw new Error(`Check \`${c}\` is blocked for safety: ${v.reason}`);
+          if (v.level === ASK && !(await confirm(`Run the check \`${c.slice(0, 70)}\` in ${path.basename(t.dir)}?`, ctx))) throw new Error(`${userName} said no, so the checks didn't run.`);
+        }
+        const res = await runChecks(t.dir, cmds, async (cmd, cwd) => { const [sh, a, o] = shellFor(cmd); const r = await run(sh, a, { ...o, cwd, env: { ...process.env, ...GIT_SAFE } }); return { code: r.err ? (r.err.code ?? 1) : 0, out: `${r.stdout}\n${r.stderr}` }; });
+        const diff = await diffSummary(t.dir, t.base);
+        Object.assign(t, { checks: cmds, state: res.passed ? 'verified' : 'failing', verified: Date.now() }); await saveCodeTasks(tasks);
+        try { getVault().remember({ content: `Code task "${t.title}" on ${t.branch}: checks ${res.passed ? 'passed' : 'failed'} (${cmds.join('; ') || 'none'}), ${diff.commits.length} commit(s)`, kind: 'project', key: `code task ${t.branch}`, source: 'code_task_verify', statedBy: 'inferred', importance: 0.6 }); } catch {}
+        return verifyText(t, res, diff);
+      },
+    },
+    {
+      name: 'code_task_list',
+      description: 'List code tasks (branch, worktree, state: working, verified, failing, discarded).',
+      parameters: z.object({}),
+      execute: async () => { const t = loadCodeTasks(); return t.length ? t.map((x) => `- ${x.branch}: ${x.state} — "${x.title}" in ${x.dir}`).join('\n') : 'No code tasks yet.'; },
+    },
+    {
+      name: 'code_task_discard',
+      description: `Remove a code task's worktree folder (the branch stays unless delete_branch, which needs ${userName}'s yes).`,
+      parameters: z.object({ branch: z.string(), delete_branch: z.boolean().optional() }),
+      execute: async ({ branch, delete_branch: del = false }, ctx) => {
+        const tasks = loadCodeTasks(), t = tasks.find((x) => x.branch === branch);
+        if (!t) throw new Error(`No code task on branch ${branch}.`);
+        if (del && !(await confirm(`Delete branch ${branch} and its work for good?`, ctx))) throw new Error(`${userName} said no; nothing was removed.`);
+        await removeWorktree(t.repo, t.dir, t.branch, { deleteBranch: del });
+        t.state = 'discarded'; await saveCodeTasks(tasks);
+        return `Removed the worktree${del ? ' and the branch' : `; branch ${branch} is kept`}.`;
+      },
     },
     {
       name: 'self_status',
