@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-04 — Memory Vault page
+- Vault page in the ULTRON window (dock: Vault): search, kind filters, history, pin, forget, add, export (JSON + Markdown), backup; all through `vaultpage.mjs` to the real vault.
+
 ## 2026-12-04 — M2 Memory core, self-knowledge, ULTRON window
 - Memory Vault (`vault.mjs`) with FTS5 search, supersede history, provenance, secrets refused, relations, backup, export/import.
 - Vault in every turn: relevant memories injected into the live state; legacy facts imported once; new facts mirrored; forget removes both.

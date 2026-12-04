@@ -22,3 +22,4 @@
 | Self-review of failures (self_review) | working (grouped errors + advice) | `selfcheck.test.mjs` |
 | Nightly self-review + World briefing routines | working as scheduled background agents (need a signed-in model; cost model tokens) | seeded on first start |
 | Self-repair that changes code | not built: proposals only, by design (directive B16) | — |
+| Memory Vault page (search, kinds, history, pin, forget, add, export JSON+Markdown, backup) | working | `vaultpage.test.mjs`, Playwright render |

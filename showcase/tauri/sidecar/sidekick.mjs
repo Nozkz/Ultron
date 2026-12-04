@@ -39,6 +39,7 @@ import { EMOTES, EchoFilter, ReplyStream } from './reply.mjs';
 import { downloadModel, isReady, modelDir, sizeLabel, totalBytes } from './voicemodel.mjs';
 import { copyText, createTools, expand, fitImage, formatWindows, getVault, imageBlock, oneYesNoAtATime, winOpen } from './tools.mjs';
 import { vaultLine } from './vault.mjs';
+import { vaultMessage } from './vaultpage.mjs';
 import { reviewOutcomes, reviewText, runSelfCheck, selfCheckText } from './selfcheck.mjs';
 import { describeMarks } from './marks.mjs';
 import { faviconFor } from './draw.mjs';
@@ -3135,6 +3136,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'user_click' && Number.isFinite(m.x) && Number.isFinite(m.y)) ink.userClick({ x: m.x, y: m.y, role: String(m.role ?? ''), app: String(m.app ?? ''), acts: m.acts === true });
   else if (m.type === 'update_status') onUpdateStatus(m);
   // The panel's System page and command center ask for live PC telemetry while they're open.
+  else if (typeof m.type === 'string' && m.type.startsWith('vault_')) vaultMessage(vault(), m, { exportDir: path.join(STORE_DIR, 'exports'), writeFile: (f, d) => fs.mkdir(path.dirname(f), { recursive: true }).then(() => fs.writeFile(f, d, { mode: 0o600 })) })
+    .then((r) => { if (r && panelOpen) send({ type: 'panel', msg: r }); if (r && m.type !== 'vault_query' && m.type !== 'vault_history') panel(); })
+    .catch((e) => { logLine('vault_error', { where: m.type, error: e.message }); if (panelOpen) send({ type: 'panel', msg: { kind: 'vault', error: e.message } }); });
+  else if (m.type === 'self_check') capabilities(0).then(() => panel()).catch(() => {});
   else if (m.type === 'telemetry') telemetry().then((t) => panelOpen && send({ type: 'panel', msg: { kind: 'telemetry', t } })).catch(() => {});
   // Wayland: the guide or panel copies one of the commands to bind (only those, never other text).
   else if (m.type === 'copy_bind' && Object.hasOwn(BIND, String(m.which))) shellCall({ type: 'clipboard', text: BIND[m.which] }).then((r) => send({ type: onboarding ? 'onboard' : 'panel', msg: { kind: 'copied', which: String(m.which), ok: !!r?.ok } }));

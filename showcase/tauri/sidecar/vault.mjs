@@ -165,6 +165,7 @@ export function openVault(file) {
     } catch (e) { db.exec('ROLLBACK'); throw e; }
     return n;
   }
+  const setPinned = (id, on) => db.prepare('UPDATE memories SET pinned = ? WHERE id = ?').run(on ? 1 : 0, id).changes > 0;
   const stats = () => db.prepare('SELECT COUNT(*) AS total, SUM(valid_to IS NULL) AS current, SUM(valid_to IS NOT NULL) AS past FROM memories').get();
   /** Consistent copy of the whole vault to `file` (works while open). */
   const backup = (file) => { mkdirSync(path.dirname(file), { recursive: true }); db.exec(`VACUUM INTO '${String(file).replace(/'/g, "''")}'`); return file; };
@@ -205,8 +206,24 @@ export function openVault(file) {
     return n;
   }
 
-  return { recordOutcome, rateOutcome, outcomes, outcomeStats, forgetKey, importLegacyFacts, remember, forget, search, history, current, relate, related, get, exportAll, importAll, stats, backup, close: () => db.close() };
+  return { setPinned, recordOutcome, rateOutcome, outcomes, outcomeStats, forgetKey, importLegacyFacts, remember, forget, search, history, current, relate, related, get, exportAll, importAll, stats, backup, close: () => db.close() };
 }
 
 /** One line per memory for the model's context, with provenance the user can see. */
 export const vaultLine = (m) => `${m.id} [${m.kind}${m.stated_by !== 'user' ? `, ${m.stated_by}` : ''}${m.valid_to ? `, until ${new Date(m.valid_to).toISOString().slice(0, 10)}` : ''}] ${m.content}`;
+
+/** The whole vault as Markdown, grouped by kind, current facts first, history marked. */
+export function vaultMarkdown(dump) {
+  const by = new Map();
+  for (const m of dump.memories) { if (!by.has(m.kind)) by.set(m.kind, []); by.get(m.kind).push(m); }
+  const day = (t) => (t ? new Date(t).toISOString().slice(0, 10) : '');
+  const out = [`# ULTRON Memory Vault`, ``, `Exported ${dump.exported}. ${dump.memories.length} memories.`, ``];
+  for (const [kind, rows] of [...by.entries()].sort()) {
+    out.push(`## ${kind[0].toUpperCase()}${kind.slice(1)}`, '');
+    for (const m of rows.sort((a, b) => (a.valid_to != null) - (b.valid_to != null) || b.recorded_at - a.recorded_at)) {
+      out.push(`- ${m.valid_to ? '~~' : ''}${m.content}${m.valid_to ? '~~' : ''} — ${m.stated_by}, confidence ${m.confidence}, from ${day(m.valid_from)}${m.valid_to ? ` to ${day(m.valid_to)}` : ''}${m.source ? `, source ${m.source}` : ''}${m.pinned ? ', pinned' : ''}`);
+    }
+    out.push('');
+  }
+  return out.join('\n');
+}

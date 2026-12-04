@@ -7,7 +7,7 @@
   const $ = (id) => document.getElementById(id);
   const TAURI = window.__TAURI__?.core?.invoke;
   const invoke = TAURI ?? (async () => {});
-  const send = (msg) => invoke('sidecar_send', { msg }).catch(() => {});
+  const send = (msg) => (!TAURI && String(msg?.type).startsWith('vault_') ? window.__previewVault?.(msg) : invoke('sidecar_send', { msg }).catch(() => {}));
   const hide = () => invoke('panel_hide').catch(() => {});
   const act = (id, away = false) => { if (away) hide(); send({ type: 'menu', id }); };
   const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.flat().filter((k) => k != null)); return n; };
@@ -88,6 +88,43 @@
     if (animate && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(go); else go();
   }
 
+  // ---------------------------------------------------------------- Memory Vault page
+  const KINDS = ['all', 'semantic', 'preference', 'project', 'episodic', 'procedural', 'research'];
+  const vp = { q: '', kind: 'all', history: false, open: false };
+  const vsend = (type, extra = {}) => send({ type, q: vp.q, kind: vp.kind === 'all' ? null : vp.kind, history: vp.history, ...extra });
+  const day = (t) => (t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+  $('vp-kinds').replaceChildren(...KINDS.map((k) => el('button', { type: 'button', className: 'kind', textContent: k, ariaPressed: String(k === 'all'), onclick: () => { vp.kind = k; for (const b of $('vp-kinds').children) b.ariaPressed = String(b.textContent === k); vsend('vault_query'); } })));
+  let qTimer = 0;
+  $('vp-q').addEventListener('input', (e) => { vp.q = e.target.value; clearTimeout(qTimer); qTimer = setTimeout(() => vsend('vault_query'), 180); });
+  $('vp-history').addEventListener('change', (e) => { vp.history = e.target.checked; vsend('vault_query'); });
+  $('vp-add').addEventListener('submit', (e) => { e.preventDefault(); const c = $('vp-new').value.trim(); if (!c) return; vsend('vault_remember', { content: c, key: $('vp-key').value.trim() || null, memKind: vp.kind === 'all' ? 'semantic' : vp.kind }); $('vp-new').value = ''; $('vp-key').value = ''; });
+  $('vp-export').onclick = () => vsend('vault_export');
+  $('vp-backup').onclick = () => vsend('vault_backup');
+  function renderVault(r) {
+    if (r.error) { $('vp-note').textContent = r.error; $('vp-note').className = 'vp-note bad'; return; }
+    if (r.note) { $('vp-note').textContent = r.note; $('vp-note').className = `vp-note${r.bad ? ' bad' : ''}`; }
+    const st = r.stats; if (st) $('vp-stat').textContent = `${st.current ?? 0} current · ${st.past ?? 0} history`;
+    const items = r.items ?? [];
+    $('vp-list').replaceChildren(...(items.length ? items.map((m) => el('li', { className: `mem${m.validTo ? ' past' : ''}${m.pinned ? ' pinned' : ''}` },
+      el('div', { className: 'mem-top' },
+        el('span', { className: `tag k-${m.kind}`, textContent: m.kind }),
+        m.statedBy !== 'user' ? el('span', { className: 'tag dim', textContent: m.statedBy }) : null,
+        el('span', { className: 'conf', title: 'Confidence', textContent: `${Math.round(m.confidence * 100)}%` }),
+        el('span', { className: 'when', textContent: m.validTo ? `${day(m.validFrom)} → ${day(m.validTo)}` : day(m.validFrom) })),
+      el('p', { className: 'mem-text', textContent: m.content }),
+      el('div', { className: 'mem-foot' },
+        el('span', { className: 'src', textContent: [m.key && `label: ${m.key}`, m.source && `from ${m.source}`, m.project && `project ${m.project}`].filter(Boolean).join(' · ') }),
+        m.validTo ? null : el('button', { type: 'button', className: 'x', textContent: m.pinned ? 'Unpin' : 'Pin', onclick: () => vsend('vault_pin', { id: m.id, pinned: !m.pinned }) }),
+        el('button', { type: 'button', className: 'x danger', textContent: 'Forget', ariaLabel: `Forget: ${m.content}`, onclick: () => vsend('vault_forget', { id: m.id }) }))))
+      : [el('li', { className: 'empty', textContent: vp.q ? 'Nothing in the vault matches.' : 'The vault is empty.' })]));
+  }
+  function setVault(open) {
+    vp.open = open; $('vaultpage').hidden = !open; $('d-vault').setAttribute('aria-pressed', String(open));
+    body.classList.toggle('vault-open', open);
+    if (open) { vsend('vault_query'); setTimeout(() => $('vp-q').focus(), 50); }
+  }
+  $('d-vault').onclick = () => { const go = () => setVault(!vp.open); if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(go); else go(); };
+
   // Actions.
   $('d-ask').onclick = () => act('ask', true);
   $('d-snap').onclick = () => act('snap', true);
@@ -97,7 +134,7 @@
   $('to-settings').onclick = () => { location.href = `../panel/index.html${TAURI ? '' : location.search}`; };
   $('close').onclick = hide;
   addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') hide();
+    if (e.key === 'Escape') { if (vp.open) setVault(false); else hide(); }
     else if ((e.ctrlKey || e.metaKey) && e.key === '.') setMode(mode === 'command' ? 'face' : 'command');
   });
 
@@ -110,6 +147,7 @@
 
   window.__panel = (m) => {
     if (m.kind === 'telemetry') { tele = m.t; setTele(); }
+    else if (m.kind === 'vault') renderVault(m);
     else if (m.kind === 'state') { state = m.state; render(); }
   };
   window.__panelOpen = () => { body.classList.remove('shut'); };
@@ -143,5 +181,12 @@
     } });
     window.__panel({ kind: 'telemetry', t: { cpu: { pct: 7 }, ram: { pct: 41 } } });
     if (q.get('mode')) setMode(q.get('mode'), false);
+    const sample = [{ id: 'm1', kind: 'preference', content: 'Prefers to be called Sir', statedBy: 'user', confidence: 1, validFrom: at - 864e5 * 3, pinned: true, key: 'address', source: 'chat' },
+      { id: 'm2', kind: 'project', content: 'The trading bot paper-trades NQ futures', statedBy: 'user', confidence: 1, validFrom: at - 864e5, key: 'bot instrument', source: 'chat', project: 'trading-bot' },
+      { id: 'm3', kind: 'project', content: 'The trading bot paper-trades ES futures', statedBy: 'user', confidence: 1, validFrom: at - 864e5 * 9, validTo: at - 864e5, key: 'bot instrument', source: 'chat' },
+      { id: 'm4', kind: 'research', content: 'Example finding with its publisher, URL and date', statedBy: 'inferred', confidence: 0.5, validFrom: at - 36e5, source: 'World briefing' }];
+    const realSend = send;
+    window.__previewVault = (msg) => { const items = sample.filter((m) => (msg.history || !m.validTo) && (!msg.kind || m.kind === msg.kind) && (!msg.q || m.content.toLowerCase().includes(msg.q.toLowerCase()))); window.__panel({ kind: 'vault', items, stats: { current: 3, past: 1 }, note: msg.type === 'vault_query' ? '' : 'Preview only: nothing was changed.' }); };
+    if (q.get('vault')) setVault(true);
   }
 })();
