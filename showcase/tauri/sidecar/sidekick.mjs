@@ -53,7 +53,9 @@ import { createSpeaker, voiceProblemText, voiceWhy } from './speaker.mjs';
 import { LITE_BUDGET, LITE_TOOLS, LITE_TURNS, liteSystem } from './lite.mjs';
 import { handoffNote } from './quote.mjs';
 import { DELEGATE_MODES, SUBAGENTS, activeCrew, crewText, delegateNote, findSubagent } from './subagents.mjs';
-import { LEGION_SIZE, findLegion, legionText, rank as legionRank } from './legion.mjs';
+import { LEGION, LEGION_SIZE, findLegion, legionText, rank as legionRank } from './legion.mjs';
+import { openNetwork } from './network.mjs';
+import { capsOf, devPlan, pickModel, plan as netPlan, reviewer as netReviewer } from './coordinator.mjs';
 import { JOB_KINDS, findModelByName, findModelMention, hybridOn, isChitchat, jobKinds, kindOfTool, parseSpec, pickHeavy, userDefault } from './route.mjs';
 import { becauseOf, createLimits, firstFree, isQuota, limitFrom, untilWords } from './limits.mjs';
 import { SLOTS, isSetting, resolveEffort } from './effort.mjs';
@@ -725,8 +727,8 @@ const agents = createAgents({
       const crew = crewNow(), s = findSubagent(name, crew);
       if (s && SUBAGENTS.some((b) => b.id === String(name).trim().toLowerCase())) return { id: s.id, label: s.label, type: s.type, role: s.role, spec: s.spec.spec, slot: s.slot };
       // A Legion specialist runs on its base subagent's model, with its own narrow role.
-      const l = findLegion(name), b = l ? crew.find((c) => c.id === l.base) : null;
-      if (b) return { id: l.id, label: l.label, type: b.type, role: l.role, spec: b.spec.spec, slot: b.slot };
+      const [who, via] = String(name).split('@'), l = findLegion(who), b = l ? crew.find((c) => c.id === (via || l.base)) : null;
+      if (b) return { id: l.id, label: l.label, type: l.type, role: l.role, spec: b.spec.spec, slot: b.slot, tools: l.tools };
       return s ? { id: s.id, label: s.label, type: s.type, role: s.role, spec: s.spec.spec, slot: s.slot } : null;
     }, userWords: () => turnWords, openUrl: (u) => openUrl(u), creds: (m) => credsFor(m.provider, m.model), allowActions: () => !!config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow, image: () => turnImage,
     open: (p) => (process.platform === 'win32' ? winOpen(p) : new Promise((r) => execFile(MAC ? 'open' : 'xdg-open', [p], () => r()))),
@@ -750,6 +752,86 @@ tools.push({
     return hits.length ? hits.map((l) => `${l.id} (${l.division}): ${l.hint}`).join('\n') : 'No specialist fits that job well; do it yourself or use a base subagent.';
   },
 });
+// The agent network (network.mjs + coordinator.mjs): objectives planned by Executive Intelligence (001) into the
+// smallest team, run as background agents on the configured subagent models, checked, and recorded in the vault's
+// database. Opened on first use; interrupted work resumes then.
+let netObj = null, netPush = 0;
+const sendPanel = (msg) => { if (panelOpen) send({ type: 'panel', msg }); };
+const NET_REPORT = 'End your report with these lines exactly:\nSTATUS: done | failed | blocked\nSUMMARY: one sentence\nFINDING: <claim> | <confidence 0-1> | <source url or path>   (one line per finding, at most 8)\nCONFIDENCE: <0-1, how sure you are overall>';
+function parseReport(text, files = []) {
+  const t = String(text ?? ''), line = (k) => t.match(new RegExp(`^${k}:\\s*(.+)$`, 'mi'))?.[1]?.trim();
+  const status = (line('STATUS') ?? '').toLowerCase().match(/done|failed|blocked/)?.[0] ?? 'done';
+  const conf = Number(line('CONFIDENCE')); // missing stays null: never invented
+  const findings = [...t.matchAll(/^FINDING:\s*(.+)$/gmi)].map((m) => { const [claim, c, ref] = m[1].split('|').map((x) => x.trim()); return { claim, confidence: Number.isFinite(Number(c)) ? Number(c) : null, refs: ref ? [ref] : [] }; });
+  const refs = [...new Set([...(t.match(/https?:\/\/[^\s)>\]]+/g) ?? []), ...files])].slice(0, 20);
+  return { status, summary: line('SUMMARY') || t.split('\n').find((x) => x.trim())?.slice(0, 400) || 'no report', findings, references: refs, confidence: Number.isFinite(conf) && conf >= 0 && conf <= 1 ? conf : null, files };
+}
+function netBrief(agent, task, ctx) {
+  const mem = ctx.memory.length ? `\n\nRelevant knowledge (${ctx.memory.filter((m) => m.verified).length} verified):\n${ctx.memory.map((m) => `- ${m.verified ? '' : '(unverified) '}${m.content}`).join('\n')}` : '';
+  const ins = ctx.inputs.length ? `\n\nInputs from other agents:\n${ctx.inputs.map((i) => `- ${findLegion(i.agent)?.label ?? i.agent} (${i.title}): ${i.result?.summary ?? ''}${(i.result?.findings ?? []).map((f) => `\n  • ${f.claim}${f.refs?.length ? ` [${f.refs.join(', ')}]` : ''}`).join('')}`).join('\n')}` : '';
+  return `Network task ${task.id} for objective: ${ctx.objective?.text ?? ''}\nYour assignment (${task.title}): ${task.brief}${ins}${mem}\n\n${NET_REPORT}`;
+}
+async function netRun(agent, task, ctx) {
+  const crew = crewNow();
+  if (!crew.length) throw new Error('No subagent models are set (Model → Subagents), so network agents cannot run.');
+  const cands = crew.map((c) => ({ spec: c.spec.spec, base: c.id, provider: c.spec.provider, caps: capsOf(c.spec.model, c.spec.provider), ok: !limits.list().some((l) => l.key === c.spec.provider || l.key === c.spec.spec) }));
+  const own = cands.find((c) => c.base === agent.base && c.ok), route = own ? { model: own } : pickModel(agent, cands);
+  if (!route.model) throw new Error(`No configured model fits ${agent.label}: ${route.fallbacks.join('; ') || 'none available'}`);
+  const a = await agents.start({ subagent: `${agent.id}@${route.model.base}`, title: `${agent.no} ${task.title}`.slice(0, 60), brief: netBrief(agent, task, ctx), returns: 'answer', scheduled: true });
+  ctx.signal.addEventListener('abort', () => agents.stop(a.id));
+  while (true) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const x = agents.get(a.id);
+    if (!x || ctx.signal.aborted) throw new Error(ctx.signal.reason?.message ?? 'stopped');
+    if (x.state === 'done') return { ...parseReport(x.result?.report ?? x.result?.outcome, (x.result?.files ?? []).map((f) => f.path)), tokens: (x.tokens?.in ?? 0) + (x.tokens?.out ?? 0), model: route.model.spec };
+    if (x.state === 'failed' || x.state === 'stopped') throw new Error(x.reason ?? x.state);
+    if (x.state === 'waiting') ctx.say?.({ recipient: 'user', type: 'blocker', context: `${agent.label} is waiting for your yes: ${x.ask?.question ?? ''}` }).toString();
+  }
+}
+function network() {
+  if (netObj) return netObj;
+  const v = vault(); if (!v?._db) return null;
+  netObj = openNetwork(v._db, {
+    run: netRun, log: logLine,
+    resources: () => {
+      const load = os.loadavg()[0] / Math.max(1, os.cpus().length), free = os.freemem() / os.totalmem();
+      if (process.platform !== 'win32' && load > 0.9) return { ok: false, why: `CPU busy (${Math.round(load * 100)}%)` };
+      if (free < 0.08) return { ok: false, why: `RAM low (${Math.round(free * 100)}% free)` };
+      if (agents.running() >= 3) return { ok: false, why: 'three agents already working' };
+      return { ok: true };
+    },
+    budget: () => { const b = budgetCheck(usage.today().tokens, config.dailyTokenBudget, { provider: config.provider }); return b.level === 'stop' ? { ok: false, why: 'daily token budget reached' } : { ok: true }; },
+    onChange: () => { clearTimeout(netPush); netPush = setTimeout(() => sendPanel({ kind: 'network', state: netObj.state() }), 300); },
+  });
+  netObj.onReview(netReviewer(netObj, { promote: (obj) => {
+    for (const m of v._db.prepare("SELECT * FROM net_memory WHERE objective = ? AND verified = 1 AND kind = 'discovery'").all(obj).slice(0, 20))
+      try { v.remember({ content: m.content, kind: 'semantic', source: `agent:${m.author} verified by agent:${m.verified_by}`, statedBy: 'inferred', confidence: 0.75 }); } catch { /* duplicates are fine */ }
+  } }));
+  setInterval(() => netObj?.tick(), 15_000).unref?.(); // picks up work that waited on CPU, RAM, budget or a free slot
+  netObj.tick();
+  return netObj;
+}
+const netSummary = (o) => !o ? 'No such objective.' : `Objective ${o.id} (${o.status}): ${o.text}\n${(o.tasks ?? network().tasksOf(o.id)).map((t) => `- task ${t.id} · ${findLegion(t.agent)?.label} · ${t.status}${t.attempts > 1 ? ` (attempt ${t.attempts})` : ''}: ${t.summary ?? t.result?.summary ?? t.error ?? t.title}`).join('\n')}`;
+tools.push(
+  { name: 'network_submit', description: `Hand an objective to the agent network: Executive Intelligence plans the smallest team from ${LEGION_SIZE} specialists, runs them in the background (at most 3 at once), checks the work and reports. mode develop = the 8-stage self-development workflow for an ULTRON capability (ends waiting for the user's approval). Use for multi-part work, not quick answers.`,
+    parameters: z.object({ objective: z.string().min(3).max(4000), mode: z.enum(['task', 'develop']).optional() }),
+    execute: async ({ objective, mode }) => {
+      const n = network(); if (!n) throw new Error('The agent network needs the Memory Vault, which is not available.');
+      const can = (a) => n.state().agents.find((x) => x.no === a.no)?.enabled;
+      const p = mode === 'develop' ? devPlan(objective) : netPlan(objective, { can });
+      const id = n.submit(objective, p.assignments, { kind: mode ?? 'task', intent: p.intent });
+      audit('network', 'objective submitted', `${id}: ${objective.slice(0, 200)}`);
+      return `Objective ${id} started with ${p.assignments.length} agents: ${p.assignments.map((x) => findLegion(x.agent).label).join(' → ')}. It shows in the Agents page.`;
+    } },
+  { name: 'network_status', description: 'Status of the agent network, or of one objective with its tasks.', parameters: z.object({ objective: z.number().int().optional() }),
+    execute: async ({ objective }) => { const n = network(); if (!n) return 'The agent network is unavailable (no Memory Vault).'; if (objective) return netSummary(n.objective(objective)); const s = n.state(); return `${s.agents.filter((a) => a.status === 'working').length} agents working, ${s.objectives.filter((o) => o.status === 'running').length} objectives running${s.paused ? ' (paused)' : ''}.\n${s.objectives.slice(0, 5).map(netSummary).join('\n')}`; } },
+  { name: 'network_cancel', description: 'Cancel an objective (all its tasks) in the agent network.', parameters: z.object({ objective: z.number().int() }),
+    execute: async ({ objective }) => `Cancelled ${network()?.cancel({ objective }) ?? 0} tasks.` },
+  { name: 'network_approve', description: 'Approve or decline a task waiting for the user (the last step of a develop objective). Only with the user\'s own answer.', parameters: z.object({ task: z.number().int(), yes: z.boolean() }),
+    execute: async ({ task, yes }) => { if (remoteTurn) throw new Error('Approvals only from the desktop, not from the phone.'); network().approve(task, yes); audit('network', yes ? 'approved' : 'declined', `task ${task}`); return yes ? 'Approved.' : 'Declined.'; } },
+  { name: 'network_feedback', description: "Record the user's rating of an agent's task (1 good, -1 bad).", parameters: z.object({ task: z.number().int(), rating: z.union([z.literal(1), z.literal(-1)]), note: z.string().max(500).optional() }),
+    execute: async ({ task, rating, note }) => { network().feedback(task, rating, note); return 'Noted.'; } },
+);
 // Connections (mcp.mjs): apps and services through their MCP servers, added only by asking the Roamie. Connected the
 // first time one is needed (or a moment after launch, when some are saved).
 const mcp = createMcp({ secrets, log: (kind, data) => logLine(kind, data) });
@@ -943,7 +1025,7 @@ const capabilityChecks = () => [
   { id: 'model', name: 'Chat model', category: 'brain', run: () => (config.model ? { status: 'working', detail: `${config.provider}: ${modelName(config.model)}` } : { status: 'missing', detail: 'no model signed in (Model page)' }) },
   { id: 'claude_code', name: 'Claude Code harness (coding agents)', category: 'brain', run: async () => ((await claudeCodeRoute('anthropic')) ? { status: 'working', detail: 'signed in' } : { status: 'missing', detail: 'needs a Claude sign-in on the Model page' }) },
   { id: 'agents', name: 'Background agents', category: 'agents', run: () => ({ status: 'working', detail: `${agents.running()} running` }) },
-  { id: 'legion', name: 'The Legion', category: 'agents', run: () => { const on = crewNow().map((c) => c.id); return on.length ? { status: 'working', detail: `${LEGION_SIZE} specialists on standby, at most 3 running at once` } : { status: 'degraded', detail: 'needs subagents turned on with models picked' }; } },
+  { id: 'legion', name: 'Agent network', category: 'agents', run: () => { const on = crewNow().map((c) => c.id), n = network(); if (!n) return { status: 'missing', detail: 'needs the Memory Vault' }; const st = n.state(); return on.length ? { status: 'working', detail: `${st.agents.filter((a) => a.enabled).length} of ${LEGION_SIZE} agents enabled, ${st.agents.filter((a) => a.status === 'working').length} working` } : { status: 'degraded', detail: 'registry and engine ready; agents need subagent models (Model → Subagents)' }; } },
   { id: 'scheduler', name: 'Scheduler (routines)', category: 'agents', run: () => { const j = listJobs(); return { status: 'working', detail: `${j.length} routine${j.length === 1 ? '' : 's'}, ${j.filter((x) => x.paused).length} paused` }; } },
   { id: 'voice', name: 'Voice (speech in)', category: 'voice', run: () => (!VOICE_OK ? { status: 'missing', detail: 'no voice helper on this system' } : !config.voice ? { status: 'degraded', detail: 'turned off (Listening page)' } : voiceReady() ? { status: 'working', detail: 'local speech model ready' } : { status: 'degraded', detail: `speech model ${voiceModel.status}` }) },
   { id: 'wake', name: 'Wake word', category: 'voice', run: () => (!WAKE_OK ? { status: 'missing', detail: 'not supported on this system' } : config.wakeWord && config.voice ? { status: 'working', detail: `"Hey ${wakeName(config)}"` } : { status: 'degraded', detail: 'off' }) },
@@ -3192,6 +3274,21 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     .catch((e) => { logLine('vault_error', { where: m.type, error: e.message }); if (panelOpen) send({ type: 'panel', msg: { kind: 'vault', error: e.message } }); });
   else if (m.type === 'open_url' && /^https?:\/\//i.test(String(m.url ?? ''))) checkFetch(String(m.url)).then((v) => { if (v.level !== 'block') openUrl(String(m.url)); }).catch(() => {});
   else if (m.type === 'self_check') capabilities(0).then(() => panel()).catch(() => {});
+  else if (typeof m.type === 'string' && m.type.startsWith('net_')) {
+    const n = network(), reply = (extra = {}) => sendPanel({ kind: 'network', state: n?.state() ?? null, ...extra });
+    try {
+      if (!n) reply({ error: 'The agent network needs the Memory Vault.' });
+      else if (m.type === 'net_state') reply();
+      else if (m.type === 'net_pause') n.pause();
+      else if (m.type === 'net_resume') n.resume();
+      else if (m.type === 'net_cancel') n.cancel({ objective: Number(m.objective) });
+      else if (m.type === 'net_enable') { n.setEnabled(String(m.agent), m.on === true); audit('network', m.on ? 'agent enabled' : 'agent disabled', String(m.agent)); }
+      else if (m.type === 'net_approve') { n.approve(Number(m.task), m.yes === true); audit('network', m.yes ? 'approved' : 'declined', `task ${m.task}`); }
+      else if (m.type === 'net_feedback') n.feedback(Number(m.task), m.rating === 1 ? 1 : -1);
+      else if (m.type === 'net_submit') { const text = String(m.objective ?? '').trim().slice(0, 4000); const p = m.mode === 'develop' ? devPlan(text) : netPlan(text); n.submit(text, p.assignments, { kind: m.mode === 'develop' ? 'develop' : 'task', intent: p.intent }); audit('network', 'objective submitted', text.slice(0, 200)); }
+      else if (m.type === 'net_agent') reply({ agent: { ...n.state().agents.find((a) => a.no === String(m.agent)), profile: LEGION.find((a) => a.no === String(m.agent)) && (({ words, role, ...rest }) => rest)(LEGION.find((a) => a.no === String(m.agent))), history: n.history(String(m.agent)) } });
+    } catch (e) { reply({ error: e.message }); }
+  }
   else if (m.type === 'telemetry') telemetry().then((t) => panelOpen && send({ type: 'panel', msg: { kind: 'telemetry', t } })).catch(() => {});
   // Wayland: the guide or panel copies one of the commands to bind (only those, never other text).
   else if (m.type === 'copy_bind' && Object.hasOwn(BIND, String(m.which))) shellCall({ type: 'clipboard', text: BIND[m.which] }).then((r) => send({ type: onboarding ? 'onboard' : 'panel', msg: { kind: 'copied', which: String(m.which), ok: !!r?.ok } }));
@@ -3212,6 +3309,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 }).on('close', () => {
   // The app quit (or is restarting for an update): save a reply still running, let the last saves land, never hang.
   if (busy) syncSession();
+  netObj?.shutdown(); // running network tasks are marked interrupted and resume on the next start
   agents.stopAll();
   mcp.dispose();
   closeSpare();
@@ -3363,14 +3461,15 @@ if (tgConf().on) secrets.get(TG_SECRET).then((t) => { if (t) startPhone(t); }).c
 const nextAt = (h, m = 0) => { const d = new Date(); d.setHours(h, m, 0, 0); if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(h)}:${p(m)}`; };
 const STANDING_JOBS = [
   { title: 'Nightly self-review', due: () => nextAt(3, 17), repeat: 'daily', type: 'researcher', returns: 'answer', brief: `Review how you (ULTRON) performed over the last day. Call self_status to see which capabilities work right now, and self_review to read your recorded outcomes (successes, failures, error shapes and the user's feedback). Then write a short report: what failed most, the likely cause, and one or two concrete changes (a setting, a missing sign-in or connection, a better way to handle that kind of request). Save each lasting lesson with vault_remember (kind "procedural", a stable key such as "lesson: <topic>", statedBy "inferred"). Never claim a fix was applied: you only report and propose; changes to code or settings wait for the user.` },
+  { title: 'Agent network review', due: () => nextAt(4, 23), repeat: 'daily', type: 'researcher', returns: 'answer', brief: `Review ULTRON's agent network. Call network_status for running and recent objectives, self_status for capabilities and self_review for outcomes. Report: agents that failed or were blocked and why, anything stuck, and the single most valuable missing capability. Do not start work yourself: propose it; the user decides whether to run it through network_submit with mode develop.` },
   { title: 'World briefing', due: () => nextAt(6, 41), repeat: 'daily', type: 'researcher', returns: 'answer', brief: `Build today's world briefing for the user. Use web_search and web_fetch to find the most important news of the last 24 hours in: world events, technology and AI, markets and the economy, science. Read each source before using it; prefer primary and reputable sources and check dates. For each of at most 10 findings call research_save (topic "news <yyyy-mm-dd> <short subject>", the claim in one sentence, the URL, publisher, published date, review_days 7); when a second independent source confirms it, save that too under the same topic, and save disagreements with stance "contradicts". Then call research_search for anything from earlier days that this news changes, and reply with the briefing: one line per finding with its source, single-source items marked.` },
 ];
 async function seedStandingJobs() {
-  if (config.standingJobsV1) return;
+  if (config.standingJobsV2) return;
   try {
     const have = new Set(listJobs().map((j) => j.title));
     for (const j of STANDING_JOBS) if (!have.has(j.title)) await addJob({ title: j.title, brief: j.brief, type: j.type, returns: j.returns, due: j.due(), repeat: j.repeat });
-    config.standingJobsV1 = true; saveConfig();
+    config.standingJobsV1 = config.standingJobsV2 = true; saveConfig();
     logLine('standing_jobs', { added: STANDING_JOBS.length });
   } catch (e) { logLine('standing_jobs_error', { error: e.message }); }
 }

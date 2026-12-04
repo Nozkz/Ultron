@@ -181,3 +181,30 @@ body.mode-command #head3d, body.vault-open #head3d { width: min(24vw, 300px); he
 body.has-core #core3d { display: block; }
 body.mode-command #core3d, body.vault-open #core3d { width: min(14vw, 180px); height: min(14vw, 180px); }
 body.has-core #head3d { display: none; }
+
+/* Agent network page */
+.agentpage { inset: 60px 12px 98px 12px; }
+.ap-ctl { margin-left: auto; }
+.ap-submit { display: flex; gap: 8px; } .ap-submit input { flex: 1; }
+.ap-submit input, .ap-submit select, .ap-filter input, .ap-filter select { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); border-radius: 10px; color: inherit; padding: 8px 10px; font: inherit; }
+.ap-divs { display: flex; gap: 6px; flex-wrap: wrap; } .ap-divs b { font-weight: 600; opacity: .7; }
+.ap-split { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; }
+.ap-left, .ap-right { min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+.ap-filter { display: flex; gap: 8px; } .ap-filter input { flex: 1; }
+.ap-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.ap-card { width: 100%; text-align: left; border: 1px solid rgba(255,255,255,.06); border-radius: 10px; padding: 8px 10px 8px 22px; background: rgba(255,255,255,.03); color: inherit; cursor: pointer; display: grid; gap: 2px; position: relative; transition: background .2s var(--ease), border-color .2s var(--ease); }
+.ap-card::before { content: ''; position: absolute; left: 9px; top: 13px; width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.2); }
+.ap-card.s-w::before { background: var(--crimson-hi); box-shadow: 0 0 10px var(--crimson-hi); animation: pulse 1.2s infinite; }
+.ap-card.s-q::before { background: #d9a441; } .ap-card.s-a::before { background: #fff; } .ap-card.s-d { opacity: .45; }
+.ap-card:hover { background: rgba(255,255,255,.06); } .ap-card.on { border-color: var(--crimson-hi); }
+.ap-card .no { font: 600 10px var(--mono, monospace); opacity: .55; } .ap-card .nm { font-weight: 600; font-size: 12.5px; } .ap-card .dv { font-size: 11px; opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ap-right h4 { margin: 6px 0 0; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; opacity: .6; }
+.ap-profile h3 { margin: 0; font-size: 15px; } .ap-profile .sub { margin: 2px 0 6px; opacity: .6; font-size: 12px; } .ap-profile .kv { font-size: 12px; opacity: .8; margin: 4px 0; }
+.ap-profile .hist { list-style: none; padding: 0; margin: 6px 0 0; font-size: 12px; opacity: .8; display: grid; gap: 3px; }
+.ap-objs, .ap-msgs, .ap-errs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12px; }
+.ap-obj { border: 1px solid rgba(255,255,255,.07); border-radius: 10px; padding: 8px; } .ap-obj .oh { display: flex; gap: 8px; align-items: center; } .ap-obj .oh span { flex: 1; opacity: .8; }
+.ap-obj .gate { display: flex; gap: 6px; align-items: center; margin-top: 6px; } .ap-obj .gate span { flex: 1; }
+.ap-graph { width: 100%; height: auto; margin-top: 6px; } .ap-graph line { stroke: rgba(255,255,255,.2); stroke-width: 1; }
+.ap-graph circle { fill: rgba(255,255,255,.25); } .ap-graph .t-running { fill: var(--crimson-hi); } .ap-graph .t-done { fill: #e8e8ec; } .ap-graph .t-failed, .ap-graph .t-blocked { fill: #6b1018; stroke: var(--crimson-hi); } .ap-graph .t-awaiting_approval { fill: #fff; stroke: var(--crimson-hi); stroke-width: 2; }
+.ap-msgs li, .ap-errs li { display: flex; gap: 8px; } .ap-msgs .when { opacity: .5; flex: none; }
+@keyframes pulse { 50% { opacity: .35; } }

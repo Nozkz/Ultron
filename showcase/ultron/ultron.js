@@ -7,7 +7,7 @@
   const $ = (id) => document.getElementById(id);
   const TAURI = window.__TAURI__?.core?.invoke;
   const invoke = TAURI ?? (async () => {});
-  const send = (msg) => (!TAURI && /^(vault|knowledge)_/.test(String(msg?.type)) ? window.__previewVault?.(msg) : invoke('sidecar_send', { msg }).catch(() => {}));
+  const send = (msg) => (!TAURI && /^(vault|knowledge|net)_/.test(String(msg?.type)) ? window.__previewVault?.(msg) : invoke('sidecar_send', { msg }).catch(() => {}));
   const hide = () => invoke('panel_hide').catch(() => {});
   const act = (id, away = false) => { if (away) hide(); send({ type: 'menu', id }); };
   const el = (tag, props = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(props)) { if (k.includes('-')) n.setAttribute(k, v); else n[k] = v; } n.append(...kids.flat().filter((k) => k != null)); return n; };
@@ -125,6 +125,8 @@
   function setPage(p) {
     page = p; vp.open = p === 'vault';
     $('vaultpage').hidden = p !== 'vault'; $('knowpage').hidden = p !== 'knowledge';
+    $('agentpage').hidden = p !== 'agents'; $('d-agents').setAttribute('aria-pressed', String(p === 'agents'));
+    if (p === 'agents') send({ type: 'net_state' });
     $('d-vault').setAttribute('aria-pressed', String(p === 'vault')); $('d-know').setAttribute('aria-pressed', String(p === 'knowledge'));
     body.classList.toggle('vault-open', !!p);
     if (p === 'vault') { vsend('vault_query'); setTimeout(() => $('vp-q').focus(), 50); }
@@ -133,6 +135,61 @@
   const setVault = (open) => setPage(open ? 'vault' : null);
   $('d-vault').onclick = () => smooth(() => setPage(page === 'vault' ? null : 'vault'));
   $('d-know').onclick = () => smooth(() => setPage(page === 'knowledge' ? null : 'knowledge'));
+  $('d-agents').onclick = () => smooth(() => setPage(page === 'agents' ? null : 'agents'));
+  // ---- Agent network page: renders only what the engine reports ----
+  const ap = { net: null, sel: null, div: '' };
+  const DOT = { working: 'w', queued: 'q', awaiting_approval: 'a', idle: 'i', disabled: 'd' };
+  const fmtMs = (ms) => (ms == null ? '—' : ms < 60e3 ? `${Math.round(ms / 1000)}s` : `${Math.round(ms / 60e3)}m`);
+  function renderNet(m) {
+    if (m.error) $('ap-stat').textContent = m.error;
+    const n = m.state; if (!n) return; ap.net = n;
+    const working = n.agents.filter((a) => a.status === 'working').length, queued = n.agents.filter((a) => a.status === 'queued').length;
+    $('ap-stat').textContent = `${n.agents.length} agents · ${n.agents.filter((a) => a.enabled).length} enabled · ${working} working · ${queued} queued · ${n.usage.tokens.toLocaleString()} tokens · ${n.memory.verified}/${n.memory.total} knowledge verified${n.preview ? ' · PREVIEW' : ''}`;
+    $('ap-pause').textContent = n.paused ? 'Resume' : 'Pause';
+    const divs = [...new Set(n.agents.map((a) => a.division))];
+    $('ap-divs').replaceChildren(el('button', { type: 'button', className: `chip${ap.div ? '' : ' on'}`, textContent: 'All', onclick: () => { ap.div = ''; renderNet({ state: ap.net }); } }),
+      ...divs.map((d) => { const ag = n.agents.filter((a) => a.division === d), w = ag.filter((a) => a.status === 'working').length;
+        return el('button', { type: 'button', className: `chip${ap.div === d ? ' on' : ''}`, onclick: () => { ap.div = ap.div === d ? '' : d; renderNet({ state: ap.net }); } }, el('span', { textContent: d }), el('b', { textContent: w ? ` ${w}●` : ` ${ag.length}` })); }));
+    const q = $('ap-q').value.trim().toLowerCase(), st = $('ap-status').value;
+    const list = n.agents.filter((a) => (!ap.div || a.division === ap.div) && (!st || a.status === st) && (!q || `${a.no} ${a.name} ${a.description} ${a.taskTypes.join(' ')} ${a.assignment?.title ?? ''}`.toLowerCase().includes(q)));
+    $('ap-grid').replaceChildren(...(list.length ? list.map((a) => el('li', {}, el('button', { type: 'button', className: `ap-card s-${DOT[a.status]}${ap.sel === a.no ? ' on' : ''}`, onclick: () => { ap.sel = a.no; send({ type: 'net_agent', agent: a.no }); renderNet({ state: ap.net }); } },
+      el('span', { className: 'no', textContent: a.no }), el('span', { className: 'nm', textContent: a.name }), el('span', { className: 'dv', textContent: a.assignment ? a.assignment.title : a.division })))) : [el('li', { className: 'empty', textContent: 'No agent matches.' })]));
+    $('ap-objs').replaceChildren(...(n.objectives.length ? n.objectives.map((o) => el('li', { className: `ap-obj o-${o.status}` },
+      el('div', { className: 'oh' }, el('b', { textContent: `#${o.id} ${o.status}` }), el('span', { textContent: o.text.slice(0, 90) }), o.status === 'running' ? el('button', { type: 'button', className: 'chip', textContent: 'Cancel', onclick: () => send({ type: 'net_cancel', objective: o.id }) }) : ''),
+      netGraph(o, n),
+      ...o.tasks.filter((t) => t.status === 'awaiting_approval').map((t) => el('div', { className: 'gate' }, el('span', { textContent: `Task ${t.id} needs your approval: ${t.summary ?? t.title}` }),
+        el('button', { type: 'button', className: 'chip on', textContent: 'Approve', onclick: () => send({ type: 'net_approve', task: t.id, yes: true }) }), el('button', { type: 'button', className: 'chip', textContent: 'Decline', onclick: () => send({ type: 'net_approve', task: t.id, yes: false }) }))))) : [el('li', { className: 'empty', textContent: 'No objectives yet. Give the network one above.' })]));
+    $('ap-msgs').replaceChildren(...(n.messages.length ? n.messages.slice(0, 14).map((x) => el('li', {}, el('span', { className: 'when', textContent: ago(x.at) }), el('span', { className: 'what', textContent: `${x.sender} → ${x.recipient} · ${x.type}${x.confidence != null ? ` · ${Math.round(x.confidence * 100)}%` : ''}: ${x.context.slice(0, 120)}` }))) : [el('li', { className: 'empty', textContent: 'No messages yet.' })]));
+    $('ap-errs').replaceChildren(...(n.errors.length ? n.errors.map((e) => el('li', {}, el('span', { className: 'what', textContent: `#${e.objective} · ${e.agent} ${e.title}: ${e.error}` }))) : [el('li', { className: 'empty', textContent: 'None.' })]));
+    if (m.agent) renderAgent(m.agent);
+  }
+  // Collaboration network: tasks as nodes, dependencies as lines, coloured by real status.
+  function netGraph(o, n) {
+    const ts = o.tasks; if (!ts.length) return '';
+    const W = 300, H = 40 + 18 * Math.ceil(ts.length / 4), pos = new Map();
+    const depth = (t) => (t.deps.length ? 1 + Math.max(...t.deps.map((d) => depth(ts.find((x) => x.id === d) ?? { deps: [] }))) : 0);
+    const cols = new Map(); ts.forEach((t) => { const d = depth(t); cols.set(d, [...(cols.get(d) ?? []), t]); });
+    const nc = cols.size; [...cols].forEach(([d, list]) => list.forEach((t, i) => pos.set(t.id, [20 + (d * (W - 40)) / Math.max(1, nc - 1), 18 + (i * (H - 30)) / Math.max(1, list.length - 1 || 1)])));
+    const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.classList.add('ap-graph');
+    for (const t of ts) for (const d of t.deps) { const a = pos.get(d), b = pos.get(t.id); if (!a || !b) continue; const l = document.createElementNS(ns, 'line'); l.setAttribute('x1', a[0]); l.setAttribute('y1', a[1]); l.setAttribute('x2', b[0]); l.setAttribute('y2', b[1]); svg.append(l); }
+    for (const t of ts) { const [x, y] = pos.get(t.id), c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', 6); c.setAttribute('class', `t-${t.status}`);
+      const ti = document.createElementNS(ns, 'title'); ti.textContent = `${n.agents.find((a) => a.no === t.agent)?.name ?? t.agent}: ${t.title} (${t.status})`; c.append(ti); svg.append(c); }
+    return svg;
+  }
+  function renderAgent(a) {
+    const m = a.metrics, p = a.profile ?? {};
+    $('ap-profile').replaceChildren(el('h3', { textContent: `${a.no} · ${a.name}` }), el('p', { className: 'sub', textContent: `${a.division} · ${a.status}` }),
+      el('p', { textContent: p.mission ?? a.description }),
+      el('p', { className: 'kv', textContent: `Does: ${(a.taskTypes ?? []).join(', ')} · Models: ${(a.models ?? []).join(' → ')} · Timeout ${fmtMs(p.timeoutMs)} · Retries ${p.retry?.max ?? 0}` }),
+      el('p', { className: 'kv', textContent: `Tools: ${(a.tools ?? []).join(', ')}` }),
+      el('p', { className: 'kv', textContent: m ? `${m.assignments} assignments · ${m.success} done · ${m.failed} failed · avg ${fmtMs(m.avgMs)} · ${m.retries} retries · ${m.tokens.toLocaleString()} tokens · feedback ${m.feedback >= 0 ? '+' : ''}${m.feedback} · ${m.verified} verified` : 'No finished work yet, so no metrics.' }),
+      el('div', { className: 'row' }, el('button', { type: 'button', className: 'chip', textContent: a.enabled ? 'Disable' : 'Enable', onclick: () => send({ type: 'net_enable', agent: a.no, on: !a.enabled }) })),
+      el('ul', { className: 'hist' }, ...((a.history ?? []).length ? a.history.map((h) => el('li', { textContent: `#${h.objective} · ${h.title} · ${h.status}${h.error ? `: ${h.error}` : ''}` })) : [el('li', { className: 'empty', textContent: 'No history yet.' })])));
+  }
+  $('ap-q').addEventListener('input', () => ap.net && renderNet({ state: ap.net }));
+  $('ap-status').addEventListener('change', () => ap.net && renderNet({ state: ap.net }));
+  $('ap-pause').onclick = () => send({ type: ap.net?.paused ? 'net_resume' : 'net_pause' });
+  $('ap-form').addEventListener('submit', (e) => { e.preventDefault(); const t = $('ap-obj').value.trim(); if (!t) return; send({ type: 'net_submit', objective: t, mode: $('ap-mode').value }); $('ap-obj').value = ''; });
   // ---------------------------------------------------------------- Knowledge page
   let kTopic = null;
   function renderTopics(r) {
@@ -156,7 +213,7 @@
   // ---------------------------------------------------------------- Command palette (Ctrl+K)
   const COMMANDS = [
     ['Core view', () => { setPage(null); setMode('face'); }], ['Command Center', () => { setPage(null); setMode('command'); }],
-    ['Memory Vault', () => setPage('vault')], ['Knowledge', () => setPage('knowledge')],
+    ['Memory Vault', () => setPage('vault')], ['Knowledge', () => setPage('knowledge')], ['Agent network', () => setPage('agents')],
     ['Ask ULTRON', () => act('ask', true)], ['Look at an area', () => act('snap', true)], ['Show my list', () => act('list', true)],
     ['New chat', () => act('new')], ['Stop', () => act('stop')], ['Run self-check', () => send({ type: 'self_check' })],
     ['Theme: Arc (teal and amber)', () => window.UltronTheme.set('arc')], ['Theme: Crimson', () => window.UltronTheme.set('crimson')],
@@ -221,6 +278,7 @@
     else if (m.kind === 'vault') renderVault(m);
     else if (m.kind === 'knowledge') { if (seen.topics != null && m.topics?.length > seen.topics) pulse(0.7, 'new research'); seen.topics = m.topics?.length ?? 0; renderTopics(m); }
     else if (m.kind === 'knowledge_topic') renderTopic(m);
+    else if (m.kind === 'network') renderNet(m);
     else if (m.kind === 'state') { state = m.state; intakeFrom(state); render(); }
   };
   window.__panelOpen = () => { body.classList.remove('shut'); };
@@ -262,6 +320,7 @@
     const realSend = send;
     const ktopics = [{ topic: 'news 2026-12-04 chip export rules', findings: 3, publishers: 2, contradictions: 0 }, { topic: 'nq futures margin', findings: 2, publishers: 1, contradictions: 1 }];
     window.__previewVault = (msg) => {
+      if (msg.type?.startsWith('net_')) { import('../tauri/sidecar/legion.mjs').then(({ LEGION }) => window.__panel({ kind: 'network', state: { preview: true, paused: false, agents: LEGION.map((a) => ({ no: a.no, id: a.id, name: a.label, division: a.division, description: a.description, enabled: true, taskTypes: a.taskTypes, tools: a.tools, models: a.models, status: 'idle', assignment: null, metrics: null })), objectives: [], messages: [], errors: [], usage: { tokens: 0, tasks: 0 }, memory: { total: 0, verified: 0 } }, ...(msg.type === 'net_agent' ? { agent: (() => { const a = LEGION.find((x) => x.no === msg.agent); return { no: a.no, name: a.label, division: a.division, status: 'idle', enabled: true, taskTypes: a.taskTypes, tools: a.tools, models: a.models, metrics: null, profile: a, history: [] }; })() } : {}) })); return; }
       if (msg.type === 'knowledge_topics') return window.__panel({ kind: 'knowledge', topics: ktopics, due: 1 });
       if (msg.type === 'knowledge_topic') return window.__panel({ kind: 'knowledge_topic', topic: msg.topic, sources: 1, singleSource: true, claims: [{ claim: 'Example finding saved by the research engine', url: 'https://example.com', publisher: 'example.com', published: '2026-12-03', retrieved: at, stance: 'supports' }, { claim: 'An example of a contradicting source', url: 'https://example.org', publisher: 'example.org', retrieved: at - 864e5 * 40, stance: 'contradicts', stale: true }] }); const items = sample.filter((m) => (msg.history || !m.validTo) && (!msg.kind || m.kind === msg.kind) && (!msg.q || m.content.toLowerCase().includes(msg.q.toLowerCase()))); window.__panel({ kind: 'vault', items, stats: { current: 3, past: 1 }, note: msg.type === 'vault_query' ? '' : 'Preview only: nothing was changed.' }); };
     if (q.get('vault')) setVault(true);

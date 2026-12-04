@@ -105,7 +105,8 @@ async function run({ agent: a, model: md, content }) {
     },
   });
   const tools = [
-    ...toolsFor(a.type, all),
+    // A specialist with its own permission list only gets those tools (the network registry decides, never the agent).
+    ...toolsFor(a.type, all).filter((t) => !Array.isArray(a.allowTools) || a.allowTools.includes(t.name)),
     ...connectionTools(a, ask),
     {
       name: 'plan', description: 'Say what you are doing now, in one short line (under 60 characters). It shows on your row in the corner of their screen. Call it at the start of each new stage.',
