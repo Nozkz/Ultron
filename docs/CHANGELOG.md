@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-04 — M6 research engine
+- Claims table in the vault with FTS search, cross-checking by independent hosts, contradictions and freshness; `evidenceReport` cites numbered sources. Tools for chat and researcher agents; World briefing rewritten to save sourced claims.
+
 ## 2026-12-04 — M5 code harness
 - `codeharness.mjs` + tools: every coding task gets its own branch and worktree; checks run by ULTRON through the safety gate; results and branch remembered in the vault; merging stays with the user.
 

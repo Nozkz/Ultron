@@ -24,3 +24,5 @@
 | Self-repair that changes code | not built: proposals only, by design (directive B16) | — |
 | Memory Vault page (search, kinds, history, pin, forget, add, export JSON+Markdown, backup) | working | `vaultpage.test.mjs`, Playwright render |
 | Code harness: task on its own branch + worktree, ULTRON runs acceptance checks, diff report, never merges | working (tools code_task_start/verify/list/discard) | `codeharness.test.mjs` (real git repo) |
+| Research engine: sourced claims (topic, claim, URL, publisher, dates, one-sentence quote), duplicates refused, independent-source count, contradictions, review dates, cited reports | working (tools research_save/report/search; World briefing uses it) | `research.test.mjs` |
+| Knowledge Center page in the window | missing (research is reachable by voice/chat and in exports) | — |

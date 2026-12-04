@@ -20,7 +20,7 @@ const returnsOf = (a) => (RETURNS.includes(a?.returns) ? a.returns : DEFAULT_RET
 // Every type works with files, commands and the web; the screen and the user's lists stay the chat's.
 const WORK_TOOLS = ['read_file', 'list_files', 'search_files', 'write_file', 'run_command', 'web_search', 'web_fetch'];
 // Researchers also read and write the Memory Vault and review ULTRON's own outcomes (the nightly self-review, the world briefing).
-const MIND_TOOLS = ['vault_remember', 'vault_search', 'self_review', 'self_status'];
+const MIND_TOOLS = ['vault_remember', 'vault_search', 'self_review', 'self_status', 'research_save', 'research_report', 'research_search'];
 export const TYPE_TOOLS = { maker: WORK_TOOLS, researcher: [...WORK_TOOLS, ...MIND_TOOLS], organizer: WORK_TOOLS };
 export const SCREEN_TOOLS = ['take_screenshot', 'list_windows', 'read_window', 'act_in_app', 'draw', 'open', 'see_photo',
   'remember_commitment', 'update_commitment', 'forget_fact', 'plan_steps', 'show_list', 'list_commitments', 'about_roamies'];

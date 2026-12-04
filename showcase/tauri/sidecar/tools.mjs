@@ -13,7 +13,7 @@ import { ASK, BLOCK, checkDrawAction, checkFetch, checkOpen, checkRead, checkWri
 import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, readSecs, resolveTargets, unjson } from './draw.mjs';
 import { plain } from './intro.mjs';
 import { linuxSession, seesPointer } from './platform.mjs';
-import { openVault, vaultLine, KINDS as VAULT_KINDS } from './vault.mjs';
+import { evidenceReport, openVault, vaultLine, KINDS as VAULT_KINDS } from './vault.mjs';
 import { diffSummary, prepareWorktree, removeWorktree, runChecks, verifyText } from './codeharness.mjs';
 import { DIR as STORE_DIR, readJson, writeJson, addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
@@ -1238,6 +1238,24 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
         t.state = 'discarded'; await saveCodeTasks(tasks);
         return `Removed the worktree${del ? ' and the branch' : `; branch ${branch} is kept`}.`;
       },
+    },
+    {
+      name: 'research_save',
+      description: 'Save one sourced finding to the research store, after reading the source (never from memory). topic: a short stable name to group findings ("nq futures margin"). claim: one sentence in your words. url: the page it came from. quote: at most one sentence copied from it. stance: supports (default), contradicts (goes against other findings on the topic) or context. confidence 0-1. review_days: when to re-check it (news 7, docs 90).',
+      parameters: z.object({ topic: z.string().min(2).max(120), claim: z.string().min(8).max(600), url: z.string().max(2000), publisher: z.string().max(80).optional(), published: z.string().max(40).optional(), quote: z.string().max(400).optional(), stance: z.enum(['supports', 'contradicts', 'context']).optional(), confidence: z.number().min(0).max(1).optional(), review_days: z.number().int().min(1).max(365).optional() }),
+      execute: async ({ review_days: reviewDays, ...c }) => { const r = getVault().addClaim({ ...c, reviewDays }); const ev = getVault().topicEvidence(c.topic); return `${r.duplicate ? 'Already saved' : 'Saved'} (${r.claim.id}). "${ev.topic}" now has ${ev.claims.length} finding(s) from ${ev.sources} independent source(s)${ev.singleSource ? ': still single-source' : ''}${ev.contradictions.length ? `; ${ev.contradictions.length} contradicting` : ''}.`; },
+    },
+    {
+      name: 'research_report',
+      description: 'A cited report of everything saved on a research topic: findings with numbered sources, single-source and contradiction warnings, and stale findings to re-check. Use it to answer from saved research and to show sources.',
+      parameters: z.object({ topic: z.string().min(2).max(120) }),
+      execute: async ({ topic }) => evidenceReport(getVault().topicEvidence(topic)),
+    },
+    {
+      name: 'research_search',
+      description: 'Search all saved research findings by words (any topic). Returns topic, claim, publisher and URL for each.',
+      parameters: z.object({ query: z.string().min(2).max(200) }),
+      execute: async ({ query }) => { const r = getVault().findClaims(query, { limit: 15 }); return r.length ? r.map((c) => `- [${c.topic}] ${c.claim} — ${c.publisher} ${c.url}${c.stance !== 'supports' ? ` (${c.stance})` : ''}`).join('\n') : 'No saved research matches.'; },
     },
     {
       name: 'self_status',

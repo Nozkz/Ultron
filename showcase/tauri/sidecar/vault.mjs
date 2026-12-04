@@ -52,6 +52,27 @@ CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE ON memories BEGIN
   INSERT INTO memories_fts(memories_fts, rowid, content, key, project) VALUES ('delete', old.rowid, old.content, old.key, old.project);
   INSERT INTO memories_fts(rowid, content, key, project) VALUES (new.rowid, new.content, new.key, new.project);
 END;
+CREATE TABLE IF NOT EXISTS claims (
+  id TEXT PRIMARY KEY,
+  topic TEXT NOT NULL,
+  claim TEXT NOT NULL,
+  url TEXT NOT NULL,
+  publisher TEXT,
+  published TEXT,
+  retrieved INTEGER NOT NULL,
+  quote TEXT,
+  confidence REAL NOT NULL DEFAULT 0.6,
+  stance TEXT NOT NULL DEFAULT 'supports',
+  review_by INTEGER
+);
+CREATE INDEX IF NOT EXISTS claims_topic ON claims(topic);
+CREATE VIRTUAL TABLE IF NOT EXISTS claims_fts USING fts5(claim, topic, publisher, content='claims', content_rowid='rowid');
+CREATE TRIGGER IF NOT EXISTS claims_ai AFTER INSERT ON claims BEGIN
+  INSERT INTO claims_fts(rowid, claim, topic, publisher) VALUES (new.rowid, new.claim, new.topic, new.publisher);
+END;
+CREATE TRIGGER IF NOT EXISTS claims_ad AFTER DELETE ON claims BEGIN
+  INSERT INTO claims_fts(claims_fts, rowid, claim, topic, publisher) VALUES ('delete', old.rowid, old.claim, old.topic, old.publisher);
+END;
 CREATE TABLE IF NOT EXISTS outcomes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at INTEGER NOT NULL,
@@ -152,7 +173,7 @@ export function openVault(file) {
   /** One hop through the relation graph, both directions. */
   const related = (id) => db.prepare(`SELECT m.*, r.type FROM relations r JOIN memories m ON m.id = CASE WHEN r.from_id = ? THEN r.to_id ELSE r.from_id END
     WHERE r.from_id = ? OR r.to_id = ?`).all(id, id, id);
-  const exportAll = () => ({ version: 1, exported: new Date(now()).toISOString(), memories: db.prepare('SELECT * FROM memories ORDER BY recorded_at').all(), relations: db.prepare('SELECT * FROM relations').all() });
+  const exportAll = () => ({ version: 1, exported: new Date(now()).toISOString(), memories: db.prepare('SELECT * FROM memories ORDER BY recorded_at').all(), relations: db.prepare('SELECT * FROM relations').all(), claims: db.prepare('SELECT * FROM claims ORDER BY retrieved').all() });
   function importAll(data) {
     const ins = db.prepare(`INSERT OR IGNORE INTO memories (id, kind, key, content, project, source, stated_by, confidence, importance, pinned, valid_from, valid_to, recorded_at, superseded_by)
       VALUES (@id, @kind, @key, @content, @project, @source, @stated_by, @confidence, @importance, @pinned, @valid_from, @valid_to, @recorded_at, @superseded_by)`);
@@ -161,10 +182,42 @@ export function openVault(file) {
     try {
       for (const m of data?.memories ?? []) { if (!looksSecret(m.content) && ins.run(m).changes) n++; }
       for (const r of data?.relations ?? []) db.prepare('INSERT OR IGNORE INTO relations VALUES (?, ?, ?)').run(r.from_id, r.to_id, r.type);
+      const ic = db.prepare('INSERT OR IGNORE INTO claims (id, topic, claim, url, publisher, published, retrieved, quote, confidence, stance, review_by) VALUES (@id, @topic, @claim, @url, @publisher, @published, @retrieved, @quote, @confidence, @stance, @review_by)');
+      for (const c of data?.claims ?? []) if (!looksSecret(c.claim)) ic.run(c);
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }
     return n;
   }
+
+  // ---- research claims: one row per sourced finding; topics group them for cross-checking ----
+  const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return null; } };
+  function addClaim({ topic, claim, url, publisher = null, published = null, quote = null, confidence = 0.6, stance = 'supports', reviewDays = 30, at } = {}) {
+    const t = String(topic ?? '').trim().toLowerCase().slice(0, 120), c = String(claim ?? '').trim().slice(0, 600);
+    if (!t || c.length < 8) throw new Error('A claim needs a topic and a sentence.');
+    if (!/^https?:\/\//i.test(String(url ?? '')) || !host(url)) throw new Error('A claim needs the source URL (http or https).');
+    if (looksSecret(c) || looksSecret(quote)) throw new Error('That looks like a secret; not stored.');
+    if (!['supports', 'contradicts', 'context'].includes(stance)) throw new Error('stance must be supports, contradicts or context.');
+    const q = quote ? String(quote).split(/(?<=[.!?])\s/)[0].slice(0, 300) : null; // one sentence at most
+    const dup = db.prepare('SELECT * FROM claims WHERE topic = ? AND url = ? AND claim = ?').get(t, url, c);
+    if (dup) return { claim: dup, duplicate: true };
+    const id = `c_${Date.now().toString(36)}${randomBytes(3).toString('hex')}`, now0 = at ?? now();
+    db.prepare('INSERT INTO claims (id, topic, claim, url, publisher, published, retrieved, quote, confidence, stance, review_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, t, c, url, publisher ?? host(url), published, now0, q, Math.max(0, Math.min(1, confidence)), stance, now0 + reviewDays * 86_400_000);
+    return { claim: db.prepare('SELECT * FROM claims WHERE id = ?').get(id), duplicate: false };
+  }
+  const topicClaims = (topic) => db.prepare('SELECT * FROM claims WHERE topic = ? ORDER BY retrieved DESC').all(String(topic).trim().toLowerCase());
+  function findClaims(query, { limit = 30 } = {}) {
+    const q = ftsQuery(query); if (!q) return [];
+    return db.prepare('SELECT c.* FROM claims_fts JOIN claims c ON c.rowid = claims_fts.rowid WHERE claims_fts MATCH ? ORDER BY bm25(claims_fts) LIMIT ?').all(q, limit);
+  }
+  /** A topic's evidence: independent sources (distinct hosts), contradictions, stale claims. */
+  function topicEvidence(topic, { at = now() } = {}) {
+    const rows = topicClaims(topic);
+    const hosts = new Set(rows.filter((r) => r.stance === 'supports').map((r) => host(r.url)));
+    return { topic: String(topic).trim().toLowerCase(), claims: rows, sources: hosts.size, singleSource: hosts.size < 2,
+      contradictions: rows.filter((r) => r.stance === 'contradicts'), stale: rows.filter((r) => r.review_by && r.review_by < at) };
+  }
+  const dueForReview = ({ at = now(), limit = 50 } = {}) => db.prepare('SELECT * FROM claims WHERE review_by < ? ORDER BY review_by LIMIT ?').all(at, limit);
   const setPinned = (id, on) => db.prepare('UPDATE memories SET pinned = ? WHERE id = ?').run(on ? 1 : 0, id).changes > 0;
   const stats = () => db.prepare('SELECT COUNT(*) AS total, SUM(valid_to IS NULL) AS current, SUM(valid_to IS NOT NULL) AS past FROM memories').get();
   /** Consistent copy of the whole vault to `file` (works while open). */
@@ -206,7 +259,7 @@ export function openVault(file) {
     return n;
   }
 
-  return { setPinned, recordOutcome, rateOutcome, outcomes, outcomeStats, forgetKey, importLegacyFacts, remember, forget, search, history, current, relate, related, get, exportAll, importAll, stats, backup, close: () => db.close() };
+  return { addClaim, topicClaims, findClaims, topicEvidence, dueForReview, setPinned, recordOutcome, rateOutcome, outcomes, outcomeStats, forgetKey, importLegacyFacts, remember, forget, search, history, current, relate, related, get, exportAll, importAll, stats, backup, close: () => db.close() };
 }
 
 /** One line per memory for the model's context, with provenance the user can see. */
@@ -226,4 +279,19 @@ export function vaultMarkdown(dump) {
     out.push('');
   }
   return out.join('\n');
+}
+
+/** A cited report from a topic's evidence: numbered sources, single-source and contradiction warnings, review dates. */
+export function evidenceReport(ev) {
+  if (!ev.claims.length) return `No saved research on "${ev.topic}".`;
+  const day = (t) => new Date(t).toISOString().slice(0, 10);
+  const srcs = [], idx = new Map();
+  const ref = (r) => { if (!idx.has(r.url)) { srcs.push(r); idx.set(r.url, srcs.length); } return idx.get(r.url); };
+  const lines = [`Research: ${ev.topic}`, ev.singleSource ? `Warning: only ${ev.sources} independent source${ev.sources === 1 ? '' : 's'} support this; treat as single-source.` : `${ev.sources} independent sources.`];
+  for (const r of ev.claims.filter((c) => c.stance !== 'contradicts')) lines.push(`- ${r.claim} [${ref(r)}]${r.stance === 'context' ? ' (context)' : ''}`);
+  if (ev.contradictions.length) { lines.push('Contradicting evidence:'); for (const r of ev.contradictions) lines.push(`- ${r.claim} [${ref(r)}]`); }
+  if (ev.stale.length) lines.push(`${ev.stale.length} claim(s) are past their review date; re-check before relying on them.`);
+  lines.push('Sources:');
+  srcs.forEach((r, i) => lines.push(`[${i + 1}] ${r.publisher ?? ''} ${r.url}${r.published ? ` (published ${r.published})` : ''}, retrieved ${day(r.retrieved)}`));
+  return lines.join('\n');
 }
