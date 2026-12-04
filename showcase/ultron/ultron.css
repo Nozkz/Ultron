@@ -145,3 +145,9 @@ body.vault-open .command { display: none; }
 .mem-foot { display: flex; gap: 6px; align-items: center; }
 .mem-foot .src { flex: 1; font: 400 10.5px/1.3 var(--mono); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mem .x { opacity: .6; } .mem:hover .x { opacity: 1; } .x.danger:hover { color: var(--crimson-hi); }
+
+/* The WebGL head sits exactly over the face canvas; the 2D canvas keeps rings, orbit and voice band around it. */
+.stage { position: absolute; }
+#head3d { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -52%); width: min(62vmin, 520px); height: min(62vmin, 520px); pointer-events: none; display: none; }
+body.has-head #head3d { display: block; }
+body.mode-command #head3d, body.vault-open #head3d { width: min(24vw, 300px); height: min(24vw, 300px); }

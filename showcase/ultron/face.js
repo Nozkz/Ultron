@@ -94,6 +94,7 @@
     const dot = ([x, y, z]) => { const a = (0.25 + 0.5 * (z + 0.6)) * (0.3 + cur.orbit * 0.5); ctx.fillStyle = `rgba(255,${80 + 60 * (z > 0)},96,${Math.max(0, a)})`; const s = z > 0 ? 2 : 1.3; ctx.fillRect(x - s / 2, y - s / 2, s, s); };
     orbitPts.filter((p) => p[2] <= 0).forEach(dot);
 
+    if (window.UltronFace.headless) { orbitPts.filter((p) => p[2] > 0).forEach(dot); drawVoice(); return; }
     // Facets.
     const pr = P.map((p) => project(p, yaw, pitch, S, cx, cy));
     const scanY = ((t * 0.35) % 1) * 2.4 - 1.2; // in face units
@@ -146,7 +147,11 @@
 
     orbitPts.filter((p) => p[2] > 0).forEach(dot);
 
-    // Voice band under the chin: active only while listening or speaking (driven by the app's voice state).
+    drawVoice();
+  }
+  // Voice band under the chin: active only while listening or speaking (driven by the app's voice state).
+  function drawVoice() {
+    const S = Math.min(w, h) * 0.34, cx = w / 2, cy = h / 2 + S * 0.02;
     if (name === 'listening' || name === 'speaking') {
       const y0 = cy + S * 1.32, wv = S * 1.1;
       ctx.beginPath();
@@ -183,7 +188,7 @@
       reduce.addEventListener?.('change', start);
       resize(); start();
     },
-    setState(s) { name = STATES[s] ? s : 'idle'; goal = STATES[name]; start(); },
+    setState(s) { name = STATES[s] ? s : 'idle'; goal = STATES[name]; window.UltronHead?.setState(name); start(); },
     get state() { return name; },
   };
 })();

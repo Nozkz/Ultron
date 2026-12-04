@@ -31,3 +31,4 @@
 | Persona file (persona.json: name, address, tone, brevity, signature lines, status keyword) + persona_set tool; honesty rules always appended | working | `persona.test.mjs`, `looks.test.mjs` |
 | Phone gateway (Telegram bot): token in the system key store, one-time pairing code, unknown senders ignored, "ULTRON" = status report, requests run through the same brain, no approvals from the phone | working in code; needs a bot token from @BotFather to test live | `telegram.test.mjs` (fake API) |
 | SMS / phone calls | not built (needs a paid provider such as Twilio) | — |
+| 3D head (WebGL, three.js r181 vendored): sculpted android head (scripts/make_head.py → ultron/assets/ultron-head.glb), shader-drawn eyes/plate/joints/seam/core, scan line, state-driven emissive and motion; 2D rings/orbit/voice band around it; 2D face fallback without WebGL | working (rendered in headless Chromium); plate reflections need tuning on a real GPU | Playwright render, no errors |
