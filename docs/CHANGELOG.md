@@ -1,0 +1,10 @@
+# Changelog
+
+## 2026-12-04 — M2 Memory core, self-knowledge, ULTRON window
+- Memory Vault (`vault.mjs`) with FTS5 search, supersede history, provenance, secrets refused, relations, backup, export/import.
+- Vault in every turn: relevant memories injected into the live state; legacy facts imported once; new facts mirrored; forget removes both.
+- Outcome records for every request (completed / failed / cancelled, timing, tool failures); thumbs up/down stored on the outcome.
+- Self-knowledge: live capability checks (`self_status`) and outcome review with grouped errors and fixes (`self_review`).
+- Standing routines: Nightly self-review and World briefing (background researcher agents writing to the vault).
+- ULTRON window: Face Mode + Command Center, faceted 3D face, segmented rings, 13 states, glass UI, Systems tile from real checks.
+- Rebrand of visible text to ULTRON; updater/issue links to Nozkz/Ultron.

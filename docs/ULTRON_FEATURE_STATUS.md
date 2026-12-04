@@ -3,7 +3,7 @@
 | Feature | Status | Proof |
 |---|---|---|
 | Memory Vault: remember / supersede / forget / search / backup | working (module + tools) | `node test/vault.test.mjs` |
-| Vault in every turn's context | missing | — |
+| Vault in every turn's context | working (top relevant vault memories in the live state; legacy facts imported) | `vault.test.mjs`, full suite |
 | Animated environment behind glass, state-driven | working | panel renders, no page errors (Playwright check) |
 | Fact memory (legacy memory.json) | working | `test/store.test.mjs` |
 | Claude Code harness | working (inherited) | `test/claudecode.test.mjs` |
@@ -17,4 +17,8 @@
 | Roamies name removed from visible UI text, tray, menus, titles | working; data folder and registry key kept as "Roamies" so existing data survives (ADR-002) | `about`, `errors` tests |
 | Meshy 3D head (generated, 2.0M faces) | generated in Meshy; download needs a paid Meshy plan | — |
 | three.js r181 vendored for the WebGL core | added, not wired yet | — |
-| Daily world-learning loop, self-repair agents | planned next (M9) | — |
+| Outcome records + feedback | working | `vault.test.mjs` (outcomes) |
+| Capability registry / self_status | working (9 live checks) | `selfcheck.test.mjs` |
+| Self-review of failures (self_review) | working (grouped errors + advice) | `selfcheck.test.mjs` |
+| Nightly self-review + World briefing routines | working as scheduled background agents (need a signed-in model; cost model tokens) | seeded on first start |
+| Self-repair that changes code | not built: proposals only, by design (directive B16) | — |

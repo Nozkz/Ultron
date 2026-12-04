@@ -299,7 +299,7 @@ export function oneYesNoAtATime(ask) {
   };
 }
 
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Roamies isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {} }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Roamies isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {}, selfStatus = null, selfReview = null }) {
   // Relative paths (and run_command) start in workdir: ~/Roamies for the chat, its own folder for an agent.
   const at = (p) => { const s = String(p ?? ''); return /^~(?=$|\/|\\)/.test(s) || path.isAbsolute(s) || /^[a-z]:[\\/]/i.test(s) ? s : path.join(workdir, s); };
   const where = workdir === HOME ? "the user's home folder" : `its working folder (${workdir})`;
@@ -1175,7 +1175,19 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     {
       name: 'forget_fact', description: 'Delete a saved fact that is wrong or that the user asks you to forget. Ids are in the memory section of the <live-state> block.',
       parameters: z.object({ id: z.string() }),
-      execute: async ({ id }) => { const f = await forgetFact(id); if (!f) throw new Error(`No fact with id ${id}.`); return `Forgot: ${f.text}`; },
+      execute: async ({ id }) => { const f = await forgetFact(id); if (!f) throw new Error(`No fact with id ${id}.`); try { getVault().forgetKey(`fact:${id}`); } catch {} return `Forgot: ${f.text}`; },
+    },
+    {
+      name: 'self_status',
+      description: 'Check which of your own capabilities work right now (memory vault, models, Claude Code, agents, routines, voice, wake word, connections, file edits), from live checks. Use it before promising something you might not be able to do, and when asked what you can do or what is broken.',
+      parameters: z.object({}),
+      execute: async () => (selfStatus ? selfStatus() : 'Self-check is not available here.'),
+    },
+    {
+      name: 'self_review',
+      description: 'Review your own recorded outcomes: success rate, failures grouped by error, the user\'s feedback, and suggested fixes. days: how far back (default 7).',
+      parameters: z.object({ days: z.number().int().min(1).max(90).optional() }),
+      execute: async ({ days }) => { if (selfReview) return selfReview(days ?? 7); const { reviewOutcomes, reviewText } = await import('./selfcheck.mjs'); return reviewText(reviewOutcomes(getVault(), { days: days ?? 7 })); },
     },
     {
       name: 'vault_remember',

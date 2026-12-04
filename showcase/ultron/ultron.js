@@ -54,6 +54,9 @@
       el('span', { className: 'when', textContent: ago(r.at) }), el('span', { className: 'what', textContent: r.kind === 'ask' ? `“${r.text}”` : r.text, title: r.text }))) || []));
     if (!(s.recent ?? []).length) $('feed').replaceChildren(empty('Nothing yet today.'));
 
+    const vs = s.vault, oc = vs?.outcomes;
+    $('vault-stat').textContent = vs ? `${vs.current ?? 0} in vault${vs.past ? ` · ${vs.past} past` : ''}` : 'Vault offline';
+    $('brain-stat').textContent = oc?.total ? `${oc.total} requests · ${oc.successRate == null ? '—' : `${Math.round(oc.successRate * 100)}% ok`}${oc.avgMs ? ` · ${(oc.avgMs / 1000).toFixed(1)}s avg` : ''}` : 'No requests recorded yet';
     const facts = s.facts ?? [];
     $('facts').replaceChildren(...(facts.length ? facts.slice(0, 6).map((f) => el('li', {}, el('span', { textContent: f.text }),
       el('button', { className: 'x', type: 'button', ariaLabel: `Forget: ${f.text}`, textContent: 'Forget', onclick: () => send({ type: 'chat_forget', id: f.id }) }))) : [empty('No facts saved yet.')]));
@@ -66,9 +69,11 @@
     $('jobs').replaceChildren(...(jobs.length ? jobs.slice(0, 5).map((j) => el('li', { className: j.bad ? 'late' : '' },
       el('span', { textContent: j.title }), el('span', { className: 'meta', textContent: j.paused ? 'Paused' : j.next }))) : [empty('No routines scheduled.')]));
 
+    const caps = s.capabilities ?? [];
+    const capRows = caps.map((c) => el('li', { title: c.detail }, el('span', { textContent: c.name }), el('span', { className: `chip cap-${c.status}`, textContent: c.status === 'working' ? 'ok' : c.status })));
     const conns = s.connections ?? [];
-    $('conns').replaceChildren(...(conns.length ? conns.slice(0, 6).map((c) => el('li', {},
-      el('span', { textContent: c.name }), el('span', { className: `chip ${c.state}`, textContent: c.state === 'connected' ? `${c.toolCount} tools` : c.state.replace('-', ' ') }))) : [empty('No connections yet.')]));
+    $('conns').replaceChildren(...capRows, ...(conns.length ? conns.slice(0, 6).map((c) => el('li', {},
+      el('span', { textContent: c.name }), el('span', { className: `chip ${c.state}`, textContent: c.state === 'connected' ? `${c.toolCount} tools` : c.state.replace('-', ' ') }))) : (capRows.length ? [] : [empty('No connections yet.')])));
 
     const u = s.usage, hist = s.usageHistory ?? [], max = Math.max(1, ...hist.map((d) => d.tokens));
     $('usage').replaceChildren(
@@ -131,6 +136,8 @@
       commitments: [{ id: 'c1', text: 'Review ULTRON vault patch', when: 'Today 18:00' }],
       jobs: [{ id: 'j1', title: 'Nightly memory maintenance', next: '03:00', paused: false }],
       connections: [{ name: 'github', state: 'needs-login', toolCount: 0 }, { name: 'files', state: 'connected', toolCount: 12 }],
+      capabilities: [{ name: 'Memory Vault', status: 'working', detail: '12 current memories' }, { name: 'Chat model', status: 'working' }, { name: 'Claude Code harness', status: 'missing', detail: 'needs a Claude sign-in' }, { name: 'Voice (speech in)', status: 'degraded', detail: 'speech model downloading' }],
+      vault: { total: 14, current: 12, past: 2, outcomes: { total: 37, successRate: 0.92, avgMs: 4100 } },
       usage: { tokens: 31240 }, usageTotals: { week: { tokens: 1_420_000 } },
       usageHistory: [8, 0, 12, 41, 27, 5, 0, 19, 64, 38, 22, 0, 47, 31].map((k, i) => ({ day: `d${i}`, tokens: k * 1000 })),
     } });

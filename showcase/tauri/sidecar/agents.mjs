@@ -19,7 +19,9 @@ export const DEFAULT_RETURNS = { maker: 'files', researcher: 'answer', organizer
 const returnsOf = (a) => (RETURNS.includes(a?.returns) ? a.returns : DEFAULT_RETURNS[a?.type] ?? 'files');
 // Every type works with files, commands and the web; the screen and the user's lists stay the chat's.
 const WORK_TOOLS = ['read_file', 'list_files', 'search_files', 'write_file', 'run_command', 'web_search', 'web_fetch'];
-export const TYPE_TOOLS = { maker: WORK_TOOLS, researcher: WORK_TOOLS, organizer: WORK_TOOLS };
+// Researchers also read and write the Memory Vault and review ULTRON's own outcomes (the nightly self-review, the world briefing).
+const MIND_TOOLS = ['vault_remember', 'vault_search', 'self_review', 'self_status'];
+export const TYPE_TOOLS = { maker: WORK_TOOLS, researcher: [...WORK_TOOLS, ...MIND_TOOLS], organizer: WORK_TOOLS };
 export const SCREEN_TOOLS = ['take_screenshot', 'list_windows', 'read_window', 'act_in_app', 'draw', 'open', 'see_photo',
   'remember_commitment', 'update_commitment', 'forget_fact', 'plan_steps', 'show_list', 'list_commitments', 'about_roamies'];
 /** The tools an agent of this type gets, from the full set createTools made. */

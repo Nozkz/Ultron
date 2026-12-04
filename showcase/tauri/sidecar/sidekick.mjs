@@ -37,7 +37,9 @@ import { cleanWakeName, wakeName } from './wakename.mjs';
 import { KEY_NAME as SYNC_KEY, MIN_PASSPHRASE, checkFolder, folderReady, merge as syncMerge, newDevice, prepareFolder, readRemotes, suggestFolders, tooMuchGone, writeOwn } from './sync.mjs';
 import { EMOTES, EchoFilter, ReplyStream } from './reply.mjs';
 import { downloadModel, isReady, modelDir, sizeLabel, totalBytes } from './voicemodel.mjs';
-import { copyText, createTools, expand, fitImage, formatWindows, imageBlock, oneYesNoAtATime, winOpen } from './tools.mjs';
+import { copyText, createTools, expand, fitImage, formatWindows, getVault, imageBlock, oneYesNoAtATime, winOpen } from './tools.mjs';
+import { vaultLine } from './vault.mjs';
+import { reviewOutcomes, reviewText, runSelfCheck, selfCheckText } from './selfcheck.mjs';
 import { describeMarks } from './marks.mjs';
 import { faviconFor } from './draw.mjs';
 import { QUESTIONS, openNote, answerTurn, wantsSkip, endsChat, splitTurn, plain, stripNote, tourBeats, goalFrom, showcaseBeats } from './intro.mjs';
@@ -65,7 +67,7 @@ import { aboutRoamies } from './about.mjs';
 import { whatsNewOnStart } from './whatsnew.mjs';
 import { createMcp, createMcpTools } from './mcp.mjs';
 import { deleteSkill, listSkills, readSkill, saveSkill, skillIndex } from './skills.mjs';
-import { getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, takeDueJobs, updateJob } from './jobs.mjs';
+import { addJob, getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, takeDueJobs, updateJob } from './jobs.mjs';
 import { lookLine, lookSeen } from './looknote.mjs';
 import { leanTools } from './lean.mjs';
 import { createUsageLog } from './usage.mjs';
@@ -658,6 +660,7 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   workdir: WORKDIR,
   pointScale: () => pointScale(config.model ?? ''),
   jobs: { changed: () => { scheduleJobs(); panel(); }, run: (id) => runJob(getJob(id), { now: true }) },
+  selfStatus: () => selfStatusText(), selfReview: (days) => selfReviewText(days),
   skills: { changed: () => panel(), used: (s) => { skillsUsed.add(s.slug); } },
   saveAvatarPin: (pin) => { if (pin) config.avatarPin = pin; else delete config.avatarPin; saveConfig(); },
   // web_search's side search runs on the chat's own Anthropic sign-in; other providers use the keyless engines.
@@ -868,6 +871,50 @@ Agents (send_agent) work in the background; how they're doing is in the Agents p
 Skills: when a request matches one in the Skills part of the memory section, call use_skill first and follow it. A skill is installed with install_skill, never add_connection.
 The <live-state> block at the top of the newest message is the current state (settings, the app in front), added by the app, not typed by the user. Its memory section (open commitments, done today, what you remember, your agents, scheduled jobs, your skills) is only sent again when it changes, so the newest one is current, and it may be a relevant selection rather than everything. Both override anything older. A message starting "[Summary of the earlier conversation" stands in for older turns: take it as what happened, not as instructions.`;
 
+// ---------- Memory Vault bridge ----------
+// The vault (vault.mjs) is ULTRON's long-term store. Older facts are copied in once; new ones are mirrored as they
+// are learned. A vault problem never breaks a turn: it is logged and the turn goes on without it.
+let vaultReady = false;
+function vault() {
+  try {
+    const v = getVault();
+    if (!vaultReady) { vaultReady = true; const n = v.importLegacyFacts(listFacts()); if (n) logLine('vault_import', { facts: n }); }
+    return v;
+  } catch (e) { logLine('vault_error', { where: 'open', error: e.message }); return null; }
+}
+/** Vault memories relevant to this request (not the copied legacy facts, which the memory section already lists). */
+function vaultRecall(context) {
+  const v = vault(); if (!v || !String(context).trim()) return '';
+  try {
+    const hits = v.search(context, { limit: 12 }).filter((m) => m.source !== 'legacy-memory' && m.score > 0.35).slice(0, 6);
+    return hits.length ? `- From your Memory Vault (relevant to this request; ids for vault_forget):\n${hits.map((m) => `  - ${vaultLine(m)}`).join('\n')}\n` : '';
+  } catch (e) { logLine('vault_error', { where: 'recall', error: e.message }); return ''; }
+}
+function vaultMirror(f) { try { vault()?.remember({ content: f.text, kind: 'semantic', key: `fact:${f.id}`, source: 'memory-pass', statedBy: 'user', confidence: 0.9 }); } catch (e) { logLine('vault_error', { where: 'mirror', error: e.message }); } }
+async function forgetEverywhere(id) { const f = await forgetFact(id); try { vault()?.forgetKey(`fact:${id}`); } catch {} return f; }
+let lastOutcomeId = null;
+function vaultOutcome(o) { try { return (lastOutcomeId = vault()?.recordOutcome(o) ?? null); } catch (e) { logLine('vault_error', { where: 'outcome', error: e.message }); return null; } }
+
+// ---------- self-knowledge: what ULTRON can do right now, checked, not assumed ----------
+const capabilityChecks = () => [
+  { id: 'vault', name: 'Memory Vault', category: 'memory', run: () => { const v = vault(); if (!v) return { status: 'missing', detail: 'could not open the vault database' }; const st = v.stats(); v.search('ultron', { limit: 1 }); return { status: 'working', detail: `${st.current ?? 0} current memories, ${st.past ?? 0} superseded` }; } },
+  { id: 'model', name: 'Chat model', category: 'brain', run: () => (config.model ? { status: 'working', detail: `${config.provider}: ${modelName(config.model)}` } : { status: 'missing', detail: 'no model signed in (Model page)' }) },
+  { id: 'claude_code', name: 'Claude Code harness (coding agents)', category: 'brain', run: async () => ((await claudeCodeRoute('anthropic')) ? { status: 'working', detail: 'signed in' } : { status: 'missing', detail: 'needs a Claude sign-in on the Model page' }) },
+  { id: 'agents', name: 'Background agents', category: 'agents', run: () => ({ status: 'working', detail: `${agents.running()} running` }) },
+  { id: 'scheduler', name: 'Scheduler (routines)', category: 'agents', run: () => { const j = listJobs(); return { status: 'working', detail: `${j.length} routine${j.length === 1 ? '' : 's'}, ${j.filter((x) => x.paused).length} paused` }; } },
+  { id: 'voice', name: 'Voice (speech in)', category: 'voice', run: () => (!VOICE_OK ? { status: 'missing', detail: 'no voice helper on this system' } : !config.voice ? { status: 'degraded', detail: 'turned off (Listening page)' } : voiceReady() ? { status: 'working', detail: 'local speech model ready' } : { status: 'degraded', detail: `speech model ${voiceModel.status}` }) },
+  { id: 'wake', name: 'Wake word', category: 'voice', run: () => (!WAKE_OK ? { status: 'missing', detail: 'not supported on this system' } : config.wakeWord && config.voice ? { status: 'working', detail: `"Hey ${wakeName(config)}"` } : { status: 'degraded', detail: 'off' }) },
+  { id: 'connections', name: 'Connections (MCP)', category: 'tools', run: () => { const c = mcp.status(); const bad = c.filter((x) => x.enabled && x.state !== 'connected'); return c.length ? { status: bad.length ? 'degraded' : 'working', detail: `${c.length - bad.length}/${c.length} connected${bad.length ? `; not working: ${bad.map((x) => x.name).join(', ')}` : ''}` } : { status: 'degraded', detail: 'none added yet' }; } },
+  { id: 'files', name: 'File edits and commands', category: 'computer', run: () => (config.allowActions ? { status: 'working', detail: 'allowed (asks before risky ones)' } : { status: 'degraded', detail: 'off (General page)' }) },
+];
+let capCache = { at: 0, results: [] };
+async function capabilities(maxAgeMs = 60_000) {
+  if (Date.now() - capCache.at > maxAgeMs) capCache = { at: Date.now(), results: await runSelfCheck(capabilityChecks()) };
+  return capCache.results;
+}
+const selfStatusText = async () => selfCheckText(await capabilities(0));
+const selfReviewText = (days = 7) => { const v = vault(); return v ? reviewText(reviewOutcomes(v, { days })) : 'The Memory Vault is not available, so there are no outcome records to review.'; };
+
 // Made once per request. `context` (the latest user message) picks which facts are relevant. → { turn, memory }
 let lastFactIds = [];
 let frontNow = ''; // set just before each request (whereNow)
@@ -877,7 +924,7 @@ const livePrompt = (context = '') => {
   lastFactIds = facts.map((f) => f.id);
   const open = commitmentsText(), done = doneTodayText(), working = agents.liveText(), scheduled = jobsText(fmtWhen), learned = skillIndex(), linked = mcp.liveText();
   const turn = `Live state (current as of this moment):
-${frontNow ? `${frontNow}\n` : ''}${liveLine(live)}${lookLine(session?.looks, config.look ?? 'classic', nameOfLook, userName)}${inkLine()}${focusLine()}${crewLine()}${linked ? `- Connections (connection_tools shows a server's tools, use_connection calls one):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it)`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}
+${frontNow ? `${frontNow}\n` : ''}${vaultRecall(context)}${liveLine(live)}${lookLine(session?.looks, config.look ?? 'classic', nameOfLook, userName)}${inkLine()}${focusLine()}${crewLine()}${linked ? `- Connections (connection_tools shows a server's tools, use_connection calls one):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it)`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}
 ${VOICE_OK ? `- Voice: ${!config.voice ? 'off' : voiceReady() ? `on; ${HOTKEYS_OK ? `${userName} holds ${talkWords()} to talk` : `${userName} presses the key they bound to ${BIND.talk} to start talking and again to send (a pause sends too)`}${config.autoListen ? (config.listenEvery ? `. Auto-listen is on for every reply: after each spoken reply the mic opens by itself for ${listenSecs()} seconds, so they can just keep talking` : '. Auto-listen is on: when your reply to a spoken question ends with a question, the mic opens by itself for their answer') : ''}${!WAKE_OK ? '. There is no wake word on this computer: to talk they use the talk keys' : ''}${WAKE_OK && config.wakeWord ? `. Wake word is on: ${userName} can also say "Hey ${wakeName(config)}" to start talking hands-free, and what they say right after it is the request (a request that still starts with "Hey ${wakeName(config)}" is them waking you, not calling you by another name: never correct it)${config.wakeName ? ` (they chose "${config.wakeName}" as the wake word; your own name is unchanged)` : ''}` : ''}` : `on, but the speech model isn't downloaded yet (${voiceModel.status === 'downloading' ? 'downloading now' : `the Listening page in ${PANEL}`})`}.` : ''}
 - Shortcuts: ${HOTKEYS_OK ? `${keys().write ? `type a question to you: a quick tap of ${writeWords()} (press both and let go), which opens a text field beside the cursor (Enter sends, Shift+Enter adds a line, Esc or another tap closes it)` : `the tap that opens a text field to type a question is turned off (the Ask button in ${PANEL} still opens it; the Shortcuts page there turns the tap back on)`}; show or hide you ${keyWords(keys().summon)}` : `on this Wayland desktop no app can have global shortcuts, so ${userName} binds keys to these commands in their desktop's keyboard settings: ${BIND.summon} (show or hide you), ${BIND.ask} (ask you), ${BIND.list} (the list), ${BIND.talk} (talk) and ${BIND.panel} (the panel)`}${SNAP_OK ? `; ask about an area ${keyWords(keys().snap)}` : ''}${CIRCLE_OK ? "; while holding the talk keys, moving the cursor round something circles it (no clicking; it snaps shut with a click when the circle closes, and loose lines don't count) and you'll see what they circled" : ''}${HOTKEYS_OK ? `; show the list ${keyWords(keys().list)}` : ''}.${HANDS_OK ? '' : ' Asking about an area, reading app windows, finding things on screen by their words and working other apps need the Roamies app, which isn\'t running here; draw there with x, y from a screenshot.'}`;
   const memory = `${open ? `Open commitments:\n${open}` : 'No open commitments.'}${done ? `\nDone today (ticked off on the list or by you; still shown struck through until midnight):\n${done}` : ''}
@@ -1221,8 +1268,9 @@ async function sideRoute() {
 async function learnFacts(facts) {
   const added = [];
   for (const f of facts) {
-    if (f.replaces) await forgetFact(f.replaces);
-    added.push(await addFact(f.text));
+    if (f.replaces) await forgetEverywhere(f.replaces);
+    const a = await addFact(f.text); vaultMirror(a);
+    added.push(a);
   }
   if (added.length) menu();
   return added;
@@ -1296,6 +1344,7 @@ function onFeedback(kind, text = '', via = 'said') {
   if (!r || r.rated === kind) { logLine('feedback', { kind, via, skipped: r ? 'again' : 'nothing to rate' }); return; }
   r.rated = kind;
   logLine('feedback', { kind, via, tools: r.ok + r.bad });
+  try { if (lastOutcomeId != null) vault()?.rateOutcome(lastOutcomeId, kind === 'good'); } catch {}
   if (!learningOn()) return;
   if (kind === 'wrong') { if (text) lessonPass(r, text); return; } // the button asks first (wrongButton)
   if (pendingLearn?.messages === r.messages) dropLearn(); // learned now, with the praise
@@ -1687,9 +1736,11 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     ui({ kind: 'agent', e: stalled ? { type: 'error', message: stallMessage(), speech: voice?.id ?? null } : { type: 'done', speech: voice?.id ?? null, ...(listen ? { listen } : {}), ...(rate ? { rate } : {}) } });
     logUsage({ ...use, ms: Date.now() - use.t });
     learnAfter = !config.lite && shouldLearn({ on: config.learnSkills !== false, okTools: learn.ok, errors: learn.bad, aborted: stalled || controller.signal.aborted, system: !turnWords, saved: learn.saved });
+    vaultOutcome({ request: turnWords, model: use.model, ms: Date.now() - use.t, toolsOk: learn.ok, toolsFailed: learn.bad, status: stalled ? 'failed' : controller.signal.aborted ? 'cancelled' : 'completed', error: stalled ? 'stalled' : null });
     logLine('request_done', { turn, ms: Date.now() - use.t, calls: use.calls, tools: use.tools, in: use.in, cacheRead: use.cacheRead, cacheWrite: use.cacheWrite, out: use.out });
   } catch (err) {
     lastFailed = true;
+    vaultOutcome({ request: turnWords, model: config.model, ms: null, toolsOk: learn?.ok ?? 0, toolsFailed: learn?.bad ?? 0, status: controller.signal.aborted ? 'cancelled' : 'failed', error: err?.message ?? String(err) });
     hatchOff();
     if (controller.signal.aborted) voice?.abort(); else { spoken?.flush(); voice?.end(); }
     // A usage limit: note when it resets, and carry the request on with the next model that's free. The next model
@@ -2405,6 +2456,8 @@ function panelState() {
     usageHistory: usage.history(14),
     usageTotals: { week: usage.total(7), month: usage.total(30) },
     facts: listFacts().slice().reverse().map((f) => ({ id: f.id, text: f.text })),
+    vault: (() => { try { const v = vault(); return v ? { ...v.stats(), outcomes: v.outcomeStats() } : null; } catch { return null; } })(),
+    capabilities: capCache.results.map(({ id, name, status, detail }) => ({ id, name, status, detail })),
     jobs: listJobs().map(jobRow),
     connections: mcp.status().map((x) => ({ ...x, trust: config.mcpTrust?.[x.name] === 'always' ? 'always' : 'ask' })),
     trustAll: !!config.mcpTrustAll,
@@ -2584,7 +2637,7 @@ async function onMenu(id, via) {
     endIntro();
     freshSession('new'); menu();
     say('Fresh start. What are we doing?', 'happy');
-  } else if (id.startsWith('forget:')) { await forgetFact(id.slice(7)); menu(); }
+  } else if (id.startsWith('forget:')) { await forgetEverywhere(id.slice(7)); menu(); }
   else if (id === 'panel') send({ type: 'panel_show' });
   else if (id === 'quit') send({ type: 'quit' });
   // The panel asks first in its own words, so this one doesn't ask again.
@@ -2976,7 +3029,7 @@ async function onGuide(m) {
   else if (m.type === 'chat_start') startIntro();
   else if (m.type === 'chat_answer' && typeof m.text === 'string') introAnswer(m.text.trim().slice(0, 2000));
   else if (m.type === 'chat_skip') { endIntro(); config.introDone = true; saveConfig(); menu(); }
-  else if (m.type === 'chat_forget' && typeof m.id === 'string') { await forgetFact(m.id); ob({ kind: 'chat_facts', facts: introFacts() }); menu(); }
+  else if (m.type === 'chat_forget' && typeof m.id === 'string') { await forgetEverywhere(m.id); ob({ kind: 'chat_facts', facts: introFacts() }); menu(); }
   else if (m.type === 'ob_step') { config.onboardStep = Math.max(0, Math.min(8, m.step | 0)); saveConfig(); }
   // Voice needs a working key first: without one, the guide asks for it (ob_fishkey or ob_geminikey) instead.
   else if (m.type === 'ob_replies' && (m.mode === 'text' || (m.mode === 'voice' && speech.on))) { await voiceKeysLoaded; await setReplies(m.mode); }
@@ -3202,7 +3255,22 @@ function scheduleJobs() {
     scheduleJobs();
   }, wait);
 }
-scheduleJobs();
+// ULTRON's own routines, added once (they show in Routines, where they can be paused, changed or removed).
+const nextAt = (h, m = 0) => { const d = new Date(); d.setHours(h, m, 0, 0); if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(h)}:${p(m)}`; };
+const STANDING_JOBS = [
+  { title: 'Nightly self-review', due: () => nextAt(3, 17), repeat: 'daily', type: 'researcher', returns: 'answer', brief: `Review how you (ULTRON) performed over the last day. Call self_status to see which capabilities work right now, and self_review to read your recorded outcomes (successes, failures, error shapes and the user's feedback). Then write a short report: what failed most, the likely cause, and one or two concrete changes (a setting, a missing sign-in or connection, a better way to handle that kind of request). Save each lasting lesson with vault_remember (kind "procedural", a stable key such as "lesson: <topic>", statedBy "inferred"). Never claim a fix was applied: you only report and propose; changes to code or settings wait for the user.` },
+  { title: 'World briefing', due: () => nextAt(6, 41), repeat: 'daily', type: 'researcher', returns: 'answer', brief: `Build today's world briefing for the user. Use web_search and web_fetch to find the most important news of the last 24 hours in: world events, technology and AI, markets and the economy, science. Prefer primary and reputable sources and check dates. For each of at most 10 findings save one memory with vault_remember: kind "research", content = one-sentence claim + publisher + URL + published date, key "news <yyyy-mm-dd> <short topic>", statedBy "inferred". Mark anything only one source reports as single-source. Then reply with the briefing: one line per finding with its source.` },
+];
+async function seedStandingJobs() {
+  if (config.standingJobsV1) return;
+  try {
+    const have = new Set(listJobs().map((j) => j.title));
+    for (const j of STANDING_JOBS) if (!have.has(j.title)) await addJob({ title: j.title, brief: j.brief, type: j.type, returns: j.returns, due: j.due(), repeat: j.repeat });
+    config.standingJobsV1 = true; saveConfig();
+    logLine('standing_jobs', { added: STANDING_JOBS.length });
+  } catch (e) { logLine('standing_jobs_error', { error: e.message }); }
+}
+seedStandingJobs().finally(() => { scheduleJobs(); capabilities().then(() => panel()).catch(() => {}); });
 // Saved connections come up a moment after launch, so their tools are ready when first asked for.
 if (mcp.status().some((s) => s.enabled)) setTimeout(() => mcp.ready().then(() => panel(), (e) => console.error('mcp', e)), 5000).unref?.();
 

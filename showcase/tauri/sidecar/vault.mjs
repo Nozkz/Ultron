@@ -52,6 +52,19 @@ CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE ON memories BEGIN
   INSERT INTO memories_fts(memories_fts, rowid, content, key, project) VALUES ('delete', old.rowid, old.content, old.key, old.project);
   INSERT INTO memories_fts(rowid, content, key, project) VALUES (new.rowid, new.content, new.key, new.project);
 END;
+CREATE TABLE IF NOT EXISTS outcomes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at INTEGER NOT NULL,
+  request TEXT,
+  model TEXT,
+  ms INTEGER,
+  tools_ok INTEGER NOT NULL DEFAULT 0,
+  tools_failed INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,
+  error TEXT,
+  feedback INTEGER
+);
+CREATE INDEX IF NOT EXISTS outcomes_at ON outcomes(at);
 CREATE TABLE IF NOT EXISTS relations (
   from_id TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
   to_id TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
@@ -156,7 +169,43 @@ export function openVault(file) {
   /** Consistent copy of the whole vault to `file` (works while open). */
   const backup = (file) => { mkdirSync(path.dirname(file), { recursive: true }); db.exec(`VACUUM INTO '${String(file).replace(/'/g, "''")}'`); return file; };
 
-  return { remember, forget, search, history, current, relate, related, get, exportAll, importAll, stats, backup, close: () => db.close() };
+
+  /** Every finished request leaves one row: the base for learning from what worked and what failed. */
+  function recordOutcome({ request = '', model = null, ms = null, toolsOk = 0, toolsFailed = 0, status, error = null, at } = {}) {
+    if (!['completed', 'failed', 'cancelled'].includes(status)) throw new Error('status must be completed, failed or cancelled.');
+    const req = looksSecret(request) ? '[withheld: looked like a secret]' : String(request).slice(0, 500);
+    const r = db.prepare('INSERT INTO outcomes (at, request, model, ms, tools_ok, tools_failed, status, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(at ?? now(), req, model, ms, toolsOk, toolsFailed, status, error ? String(error).slice(0, 300) : null);
+    return Number(r.lastInsertRowid);
+  }
+  const rateOutcome = (id, good) => db.prepare('UPDATE outcomes SET feedback = ? WHERE id = ?').run(good ? 1 : -1, id).changes > 0;
+  const outcomes = ({ limit = 20 } = {}) => db.prepare('SELECT * FROM outcomes ORDER BY at DESC, id DESC LIMIT ?').all(limit);
+  /** Success rate and speed over a window (default 7 days), for the Command Center and the nightly review. */
+  function outcomeStats({ since = now() - 7 * 86_400_000 } = {}) {
+    const r = db.prepare(`SELECT COUNT(*) AS total, SUM(status = 'completed') AS completed, SUM(status = 'failed') AS failed,
+      SUM(status = 'cancelled') AS cancelled, AVG(ms) AS avgMs, SUM(tools_failed) AS toolFailures, SUM(feedback = 1) AS liked, SUM(feedback = -1) AS disliked
+      FROM outcomes WHERE at >= ?`).get(since);
+    const done = (r.completed ?? 0) + (r.failed ?? 0);
+    return { total: r.total, completed: r.completed ?? 0, failed: r.failed ?? 0, cancelled: r.cancelled ?? 0, successRate: done ? (r.completed ?? 0) / done : null,
+      avgMs: r.avgMs == null ? null : Math.round(r.avgMs), toolFailures: r.toolFailures ?? 0, liked: r.liked ?? 0, disliked: r.disliked ?? 0 };
+  }
+  /** Removes every version stored under a key (used when a mirrored legacy fact is forgotten). */
+  function forgetKey(key) {
+    const k = normKey(key); if (!k) return 0;
+    return db.prepare('DELETE FROM memories WHERE key = ?').run(k).changes;
+  }
+  /** One-time copy of the older facts file into the vault; safe to run again (keys make it idempotent). */
+  function importLegacyFacts(facts = []) {
+    let n = 0;
+    for (const f of facts) {
+      if (!f?.id || !f?.text || looksSecret(f.text)) continue;
+      const r = remember({ content: f.text, kind: 'semantic', key: `fact:${f.id}`, source: 'legacy-memory', statedBy: 'imported', confidence: 0.85, at: f.createdAt });
+      if (!r.unchanged) n++;
+    }
+    return n;
+  }
+
+  return { recordOutcome, rateOutcome, outcomes, outcomeStats, forgetKey, importLegacyFacts, remember, forget, search, history, current, relate, related, get, exportAll, importAll, stats, backup, close: () => db.close() };
 }
 
 /** One line per memory for the model's context, with provenance the user can see. */

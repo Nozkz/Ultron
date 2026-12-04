@@ -75,3 +75,23 @@ assert.equal(restored.stats().total, dump.memories.length);
 restored.close(); w.close();
 
 console.log('vault tests: passed');
+
+// Outcomes (learning from results), legacy import, forgetKey.
+{
+  const o = openVault(':memory:');
+  const id = o.recordOutcome({ request: 'open VS Code', model: 'm', ms: 1200, toolsOk: 2, status: 'completed' });
+  o.recordOutcome({ request: 'read budget.xlsx', model: 'm', ms: 3000, toolsFailed: 1, status: 'failed', error: 'ENOENT' });
+  o.recordOutcome({ request: 'card 4111 1111 1111 1111', status: 'cancelled' });
+  assert.equal(o.outcomes()[0].request, '[withheld: looked like a secret]');
+  assert.ok(o.rateOutcome(id, true));
+  const st = o.outcomeStats();
+  assert.deepEqual([st.total, st.completed, st.failed, st.cancelled, st.successRate, st.avgMs, st.liked], [3, 1, 1, 1, 0.5, 2100, 1]);
+  assert.throws(() => o.recordOutcome({ status: 'weird' }), /status/);
+  assert.equal(o.importLegacyFacts([{ id: 'f1', text: 'Has a cat called Miso', createdAt: 1 }, { id: 'f2', text: 'password: x1' }]), 1);
+  assert.equal(o.importLegacyFacts([{ id: 'f1', text: 'Has a cat called Miso', createdAt: 1 }]), 0, 'idempotent');
+  assert.equal(o.search('cat Miso')[0].stated_by, 'imported');
+  assert.equal(o.forgetKey('fact:f1'), 1);
+  assert.equal(o.search('cat Miso').length, 0);
+  o.close();
+  console.log('vault outcomes tests: passed');
+}
