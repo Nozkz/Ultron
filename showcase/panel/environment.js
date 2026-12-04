@@ -52,18 +52,21 @@
     ctx.fillStyle = '#050506'; ctx.fillRect(0, 0, w, h);
     ctx.globalCompositeOperation = 'lighter';
     const m = Math.max(w, h);
+    const th = window.UltronTheme?.current;
     for (const f of FIELDS) {
+      const hue = th ? (f.hue === 352 || f.hue === 345 ? th.hue : f.hue === 220 ? th.accentHue : f.hue) : f.hue;
       const cx = w * (0.5 + f.ax * Math.sin(t * f.fx * 6.28 + f.ph)) - px.x * 18;
       const cy = h * (0.5 + f.ay * Math.cos(t * f.fy * 6.28 + f.ph)) - px.y * 18;
       const sat = f.sat * mood.warm, a = f.a * mood.glow;
       const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, f.r * m);
-      g.addColorStop(0, `hsla(${f.hue},${sat}%,45%,${a})`); g.addColorStop(1, `hsla(${f.hue},${sat}%,20%,0)`);
+      g.addColorStop(0, `hsla(${hue},${sat}%,45%,${a})`); g.addColorStop(1, `hsla(${hue},${sat}%,20%,0)`);
       ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
     }
     // A thin horizon of reflected light that slowly sweeps, like light across brushed metal.
     const sweep = h * (0.62 + 0.04 * Math.sin(t * 0.3));
     const s = ctx.createLinearGradient(0, sweep - 60, 0, sweep + 60);
-    s.addColorStop(0, 'rgba(255,40,60,0)'); s.addColorStop(0.5, `rgba(255,40,60,${0.05 * mood.glow * mood.warm})`); s.addColorStop(1, 'rgba(255,40,60,0)');
+    const hc = th ? th.primary.join(',') : '255,40,60';
+    s.addColorStop(0, `rgba(${hc},0)`); s.addColorStop(0.5, `rgba(${hc},${0.05 * mood.glow * mood.warm})`); s.addColorStop(1, `rgba(${hc},0)`);
     ctx.fillStyle = s; ctx.fillRect(0, sweep - 60, w, 120);
     // Fine perspective grid on the floor and a slow light sweep across it: the space ULTRON sits in.
     ctx.globalCompositeOperation = 'source-over';
@@ -73,14 +76,14 @@
     for (let j = 1; j <= 8; j++) { const y = hz + (h - hz) * Math.pow(j / 8, 2.2); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
     const sx = ((t * 0.04) % 1.6 - 0.3) * w;
     const sg = ctx.createLinearGradient(sx - 120, 0, sx + 120, 0);
-    sg.addColorStop(0, 'rgba(255,60,80,0)'); sg.addColorStop(0.5, `rgba(255,60,80,${0.04 * mood.glow})`); sg.addColorStop(1, 'rgba(255,60,80,0)');
+    sg.addColorStop(0, `rgba(${hc},0)`); sg.addColorStop(0.5, `rgba(${hc},${0.012 * mood.glow})`); sg.addColorStop(1, `rgba(${hc},0)`);
     ctx.fillStyle = sg; ctx.fillRect(sx - 120, hz, 240, h - hz);
     ctx.globalCompositeOperation = 'lighter';
     for (const d of dots) {
       d.y -= dt * 0.006 * d.z * mood.speed; if (d.y < -0.02) { d.y = 1.02; d.x = Math.random(); }
       const x = d.x * w + px.x * 30 * d.z, y = d.y * h + px.y * 30 * d.z;
       const a = (0.25 + 0.45 * d.z) * (0.6 + 0.4 * Math.sin(t * 2 + d.tw)) * mood.glow;
-      ctx.fillStyle = d.red ? `rgba(255,70,90,${a})` : `rgba(220,226,235,${a * 0.8})`;
+      ctx.fillStyle = d.red ? (th ? `rgba(${th.primary.join(',')},${a})` : `rgba(255,70,90,${a})`) : `rgba(220,226,235,${a * 0.8})`;
       const r = 0.5 + d.z * 1.1;
       ctx.fillRect(x - r / 2, y - r / 2, r, r);
     }

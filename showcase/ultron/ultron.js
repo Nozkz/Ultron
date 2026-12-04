@@ -39,10 +39,10 @@
   function render() {
     const s = state;
     const fs = faceState(s);
-    window.UltronFace?.setState(fs);
+    window.UltronHUD?.setState(fs);
     window.UltronEnv?.setState(fs === 'listening' || fs === 'speaking' || fs === 'waiting' ? 'thinking' : fs);
     body.dataset.state = fs;
-    $('state-label').textContent = window.UltronFace?.STATES[fs]?.label ?? fs;
+    $('state-label').textContent = (window.UltronHUD?.STATES[fs]?.label ?? fs).toLowerCase().replace(/^./, (c) => c.toUpperCase());
     $('model-label').textContent = s?.model?.name ?? 'No model signed in';
     $('caption').textContent = s?.busy ? (s.status?.text ?? '') : s?.status?.state === 'off' ? (s.status?.text || 'Not connected. Open Settings to sign in.') : '';
     $('d-new').querySelector('span').textContent = s?.busy ? 'Stop' : 'New chat';
@@ -85,7 +85,7 @@
 
   function setMode(m, animate = true) {
     mode = m; try { localStorage.setItem('ultron.mode', m); } catch {}
-    const go = () => { body.classList.toggle('mode-command', m === 'command'); body.classList.toggle('mode-face', m === 'face'); $('command').hidden = m !== 'command'; $('d-mode').setAttribute('aria-pressed', String(m === 'command')); $('d-mode').querySelector('span').textContent = m === 'command' ? 'Face' : 'Command'; render(); };
+    const go = () => { body.classList.toggle('mode-command', m === 'command'); body.classList.toggle('mode-face', m === 'face'); $('command').hidden = m !== 'command'; $('d-mode').setAttribute('aria-pressed', String(m === 'command')); $('d-mode').querySelector('span').textContent = m === 'command' ? 'Core' : 'Command'; render(); };
     if (animate && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(go); else go();
   }
 
@@ -155,10 +155,11 @@
   }
   // ---------------------------------------------------------------- Command palette (Ctrl+K)
   const COMMANDS = [
-    ['Face mode', () => { setPage(null); setMode('face'); }], ['Command Center', () => { setPage(null); setMode('command'); }],
+    ['Core view', () => { setPage(null); setMode('face'); }], ['Command Center', () => { setPage(null); setMode('command'); }],
     ['Memory Vault', () => setPage('vault')], ['Knowledge', () => setPage('knowledge')],
     ['Ask ULTRON', () => act('ask', true)], ['Look at an area', () => act('snap', true)], ['Show my list', () => act('list', true)],
     ['New chat', () => act('new')], ['Stop', () => act('stop')], ['Run self-check', () => send({ type: 'self_check' })],
+    ['Theme: Arc (teal and amber)', () => window.UltronTheme.set('arc')], ['Theme: Crimson', () => window.UltronTheme.set('crimson')],
     ['Settings', () => { location.href = '../panel/index.html'; }],
   ];
   let palSel = 0, palItems = [];
@@ -194,9 +195,11 @@
     else if ((e.ctrlKey || e.metaKey) && e.key === '.') setMode(mode === 'command' ? 'face' : 'command');
   });
 
+  window.UltronActions = { ask: () => act('ask', true), toggleMode: () => setMode(mode === 'command' ? 'face' : 'command') };
   // Telemetry for the bar, every 2 s while visible.
   setInterval(() => { if (state && !document.hidden) send({ type: 'telemetry' }); }, 2000);
   const setTele = () => {
+    window.UltronHUD?.setReadouts({ cpu: tele?.cpu?.pct ?? null, ram: tele?.ram?.pct ?? null, up: tele?.appUptimeS != null ? `${Math.floor(tele.appUptimeS / 3600)}h${String(Math.floor(tele.appUptimeS / 60) % 60).padStart(2, '0')}` : null });
     $('cpu').textContent = tele?.cpu?.pct == null ? '—' : `${Math.round(tele.cpu.pct)}%`;
     $('ram').textContent = tele?.ram?.pct == null ? '—' : `${Math.round(tele.ram.pct)}%`;
   };
@@ -211,7 +214,7 @@
   window.__panelOpen = () => { body.classList.remove('shut'); };
   window.__panelShut = () => { body.classList.add('shut'); };
 
-  window.UltronFace?.mount($('face'));
+  window.UltronHUD?.mount($('face'));
   setMode(mode, false);
   send({ type: 'panel_open' });
   window.__panelOpen();
@@ -238,7 +241,7 @@
       usage: { tokens: 31240 }, usageTotals: { week: { tokens: 1_420_000 } },
       usageHistory: [8, 0, 12, 41, 27, 5, 0, 19, 64, 38, 22, 0, 47, 31].map((k, i) => ({ day: `d${i}`, tokens: k * 1000 })),
     } });
-    window.__panel({ kind: 'telemetry', t: { cpu: { pct: 7 }, ram: { pct: 41 } } });
+    window.__panel({ kind: 'telemetry', t: { cpu: { pct: 7 }, ram: { pct: 41 }, appUptimeS: 7260 } });
     if (q.get('mode')) setMode(q.get('mode'), false);
     const sample = [{ id: 'm1', kind: 'preference', content: 'Prefers to be called Sir', statedBy: 'user', confidence: 1, validFrom: at - 864e5 * 3, pinned: true, key: 'address', source: 'chat' },
       { id: 'm2', kind: 'project', content: 'The trading bot paper-trades NQ futures', statedBy: 'user', confidence: 1, validFrom: at - 864e5, key: 'bot instrument', source: 'chat', project: 'trading-bot' },

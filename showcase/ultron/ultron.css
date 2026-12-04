@@ -52,11 +52,11 @@ body[data-state="error"] .pulse { background: var(--warn); border-radius: 1px; t
 /* Stage: the face. In Face Mode it fills the window; in the Command Center it floats to the left column. */
 main { position: absolute; inset: 0; }
 .stage { position: absolute; inset: 56px 0 96px 0; display: grid; place-items: center; view-transition-name: face; transition: inset .6s var(--ease); }
-#face { width: min(78vmin, 640px); height: min(78vmin, 640px); }
+#face { width: min(86vmin, 720px); height: min(86vmin, 720px); }
 .caption { position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%); margin: 0; max-width: 70%; text-align: center;
   font: 400 15px/1.4 var(--display); color: var(--ink-2); letter-spacing: .01em; min-height: 1.4em; }
 body.mode-command .stage { inset: 58px auto 96px 10px; width: 30%; }
-body.mode-command #face { width: min(28vw, 360px); height: min(28vw, 360px); }
+body.mode-command #face { width: min(30vw, 400px); height: min(30vw, 400px); }
 
 /* Command Center: a bento of spatial tiles. */
 .command { position: absolute; inset: 60px 12px 98px calc(30% + 20px); display: grid; gap: 12px;
@@ -115,7 +115,7 @@ ol, ul { list-style: none; margin: 0; padding: 0; overflow: auto; }
 .vaultpage { position: absolute; inset: 60px 12px 98px calc(30% + 20px); border-radius: var(--r-lg); padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; z-index: 3; animation: rise .5s var(--spring) both; view-transition-name: vault; }
 .vaultpage[hidden] { display: none; }
 body.vault-open .stage { inset: 58px auto 96px 10px; width: 30%; }
-body.vault-open #face { width: min(28vw, 360px); height: min(28vw, 360px); }
+body.vault-open #face { width: min(30vw, 400px); height: min(30vw, 400px); }
 body.vault-open .command { display: none; }
 .vp-head { display: flex; align-items: baseline; gap: 12px; }
 .vp-head h2 { margin: 0; font: 600 17px/1 var(--display); letter-spacing: .02em; }
@@ -175,3 +175,9 @@ body.mode-command #head3d, body.vault-open #head3d { width: min(24vw, 300px); he
 .palette ul { max-height: 50vh; overflow: auto; padding: 6px 0 2px; }
 .palette li { padding: 9px 12px; border-radius: 9px; cursor: pointer; font-size: 13.5px; color: var(--ink-2); }
 .palette li.sel, .palette li:hover { background: rgba(255,255,255,.08); color: var(--silver); }
+
+/* The WebGL core sits in the middle of the HUD canvas, sized to its inner ring. */
+#core3d { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(40vmin, 330px); height: min(40vmin, 330px); pointer-events: none; display: none; }
+body.has-core #core3d { display: block; }
+body.mode-command #core3d, body.vault-open #core3d { width: min(14vw, 180px); height: min(14vw, 180px); }
+body.has-core #head3d { display: none; }

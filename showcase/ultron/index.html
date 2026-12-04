@@ -28,8 +28,8 @@
 
 <main>
   <section class="stage" id="stage" aria-label="ULTRON">
+    <canvas id="core3d" aria-hidden="true"></canvas>
     <canvas id="face" aria-hidden="true"></canvas>
-    <canvas id="head3d" aria-hidden="true"></canvas>
     <p class="caption" id="caption" aria-live="polite"></p>
   </section>
 
@@ -96,14 +96,20 @@
 </nav>
 
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
+<script src="theme.js"></script>
 <script src="../panel/environment.js"></script>
-<script src="face.js"></script>
+<script src="hud.js"></script>
 <script src="ultron.js"></script>
 <script type="module">
-  // Layer 2 in WebGL when it can: the sculpted head; face.js then draws only the rings, orbit and voice band.
-  import { mountHead } from './head3d.js';
-  const h = await mountHead(document.getElementById('head3d')).catch(() => null);
-  if (h) { window.UltronHead = h; window.UltronFace.headless = true; document.body.classList.add('has-head'); h.setState(window.UltronFace.state); }
+  // The holographic core in WebGL when it can; the HUD (hud.js) draws the rings around it, and a lighter sphere itself if not.
+  import { mountCore } from './core3d.js';
+  const c = (() => { try { return mountCore(document.getElementById('core3d')); } catch { return null; } })();
+  if (c) { window.UltronCore = c; window.UltronHUD.cored = true; document.body.classList.add('has-core'); c.setState(window.UltronHUD.state); }
+  // Touching the core: a click opens Ask (the app's real ask field), a double-click opens the Command Center.
+  const coreEl = document.getElementById('core3d');
+  let clickTimer = 0;
+  coreEl.addEventListener('core-activate', () => { clearTimeout(clickTimer); clickTimer = setTimeout(() => window.UltronActions?.ask(), 260); });
+  coreEl.addEventListener('core-open', () => { clearTimeout(clickTimer); window.UltronActions?.toggleMode(); });
 </script>
 </body>
 </html>

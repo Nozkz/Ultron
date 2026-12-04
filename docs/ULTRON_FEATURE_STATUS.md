@@ -39,3 +39,4 @@
 | Prompt-injection guard: web/file reads scanned for instruction-like text (warning prepended, audited as security); after an untrusted read, write_file/run_command/open/code tasks need a yes for the rest of the turn | working | `injection.test.mjs` |
 | Knowledge page (topics, findings with publisher/dates/stance, single-source and re-check badges, sources open in the browser through the URL safety check) | working | `vaultpage.test.mjs` (knowledge), Playwright |
 | Command palette Ctrl+K (pages, actions, self-check, memory search) | working | Playwright |
+| Holographic core (crimson, interactive) | Working (UI) | three.js particle sphere + HUD rings replace the face; drag to spin, hover glow, click ripple → Ask, double-click → Command Center, wheel zoom. Old face.js/head3d.js no longer loaded. |
