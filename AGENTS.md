@@ -56,3 +56,8 @@ stopping the release; `latest.json` lists Linux only when its AppImage is there.
 - Never commit with `--no-verify`.
 - Never commit experiments (prototypes, test pages, design tools). They stay local and are listed in `.git/info/exclude`; check `git status` before every commit.
 - Never commit secrets (Apple ID passwords, certificates, `~/.gg/auth.json`); signing credentials go in GitHub Actions secrets.
+
+## ULTRON additions
+- Memory Vault: `showcase/tauri/sidecar/vault.mjs` (node:sqlite + FTS5, file `vault.db` in the data folder; `ULTRON_VAULT` overrides). Tools: vault_remember, vault_search, vault_forget. Test: `test/vault.test.mjs`.
+- Environment layer: `showcase/panel/environment.js`, state from `panel.js` commandCenter().
+- Where we are: `docs/ULTRON_FEATURE_STATUS.md`, `docs/ULTRON_ROADMAP.md`, decisions in `docs/decisions/`.

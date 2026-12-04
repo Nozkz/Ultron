@@ -363,6 +363,7 @@
   const CORE_LABEL = { idle: 'Idle', thinking: 'Thinking', researching: 'Researching', executing: 'Executing', agents: 'Agents active', error: 'Needs attention' };
   function commandCenter() {
     const core = window.UltronCore ? window.UltronCore.node(state) : null, cs = window.UltronCore?.stateFrom(state) ?? 'idle';
+    window.UltronEnv?.setState(cs);
     const t = tele, open = (state.commitments ?? []).length, jobs = (state.jobs ?? []).length, conns = (state.connections ?? []).length;
     const stat = (label, value, k) => el('div', { className: 'cc-stat' }, el('span', { className: 'cc-k', textContent: label }), el('span', { className: 'cc-v', textContent: value, 'data-tele': k ?? null }));
     return el('div', { className: 'group cc' },

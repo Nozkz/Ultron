@@ -13,12 +13,16 @@ import { ASK, BLOCK, checkDrawAction, checkFetch, checkOpen, checkRead, checkWri
 import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, readSecs, resolveTargets, unjson } from './draw.mjs';
 import { plain } from './intro.mjs';
 import { linuxSession, seesPointer } from './platform.mjs';
-import { addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
+import { openVault, vaultLine, KINDS as VAULT_KINDS } from './vault.mjs';
+import { DIR as STORE_DIR, addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
 import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
 import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkillFile, saveSkill, screenSkill, skillFiles } from './skills.mjs';
 
 const HOME = os.homedir();
+// The Memory Vault opens on first use (one SQLite file next to the rest of the app's data).
+let vault = null;
+export const getVault = () => (vault ??= openVault(process.env.ULTRON_VAULT || path.join(STORE_DIR, 'vault.db')));
 export const expand = (p) => path.resolve(String(p).replace(/^~(?=$|\/|\\)/, HOME));
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + `\n…(${s.length - n} more characters)` : s);
 // windowsHide: no console window flashing up for each command or screenshot on Windows.
@@ -1172,6 +1176,28 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       name: 'forget_fact', description: 'Delete a saved fact that is wrong or that the user asks you to forget. Ids are in the memory section of the <live-state> block.',
       parameters: z.object({ id: z.string() }),
       execute: async ({ id }) => { const f = await forgetFact(id); if (!f) throw new Error(`No fact with id ${id}.`); return `Forgot: ${f.text}`; },
+    },
+    {
+      name: 'vault_remember',
+      description: `Save something lasting to the Memory Vault: a fact, preference, how-to, project detail or research finding ${userName} states or asks you to remember. key: a short stable label (e.g. "bot instrument") so a later change replaces the old fact and keeps it as history. statedBy "inferred" for your own conclusions (kept lower, never shown as fact). Never passwords, keys or card numbers.`,
+      parameters: z.object({ content: z.string().min(2).max(2000), kind: z.enum(VAULT_KINDS).optional(), key: z.string().max(120).optional(), project: z.string().max(80).optional(), statedBy: z.enum(['user', 'inferred']).optional(), importance: z.number().min(0).max(1).optional() }),
+      execute: async (a) => {
+        const r = getVault().remember({ ...a, source: 'chat' });
+        if (r.unchanged) return `Already in the vault as ${r.memory.id}.`;
+        return `Saved ${r.memory.id}.${r.superseded ? ` It replaces ${r.superseded.id} ("${r.superseded.content}"), kept as history.` : ''}`;
+      },
+    },
+    {
+      name: 'vault_search',
+      description: 'Search the Memory Vault (keyword + recency + importance ranking). history: true also returns facts that were true before and have since changed. Cite the ids you used.',
+      parameters: z.object({ query: z.string().max(300), project: z.string().max(80).optional(), history: z.boolean().optional(), limit: z.number().int().min(1).max(20).optional() }),
+      execute: async ({ query, ...o }) => { const hits = getVault().search(query, o); return hits.length ? hits.map(vaultLine).join('\n') : 'Nothing in the vault matches.'; },
+    },
+    {
+      name: 'vault_forget',
+      description: 'Delete a Memory Vault entry and every earlier version of it, when it is wrong or the user asks you to forget it.',
+      parameters: z.object({ id: z.string() }),
+      execute: async ({ id }) => { const gone = getVault().forget(id); if (!gone.length) throw new Error(`No vault entry ${id}.`); return `Forgot ${gone.length} entr${gone.length > 1 ? 'ies' : 'y'}: ${gone.at(-1).content}`; },
     },
     {
       // The step trail on screen. Free to call: always alongside other tool calls, never in a turn of its own.

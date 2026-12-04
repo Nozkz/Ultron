@@ -105,3 +105,16 @@ h1, h2, .ghead h2 { font-family: var(--display-sans); letter-spacing: 0; }
 .side .navi:not([aria-current="page"]) { box-shadow: none; }
 .side .navi:not([aria-current="page"])::before { background: transparent; }
 .side .navi:not([aria-current="page"]):hover::before { background: rgba(255, 255, 255, 0.05); }
+
+/* Layer 1, the living environment (environment.js) sits behind everything; the frame turns to glass over it. */
+.uenv { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -1; pointer-events: none; }
+body { background: transparent; }
+.frame {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.0) 40%), rgba(8, 8, 10, 0.55) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: var(--rim), 0 30px 80px -30px rgba(0, 0, 0, 0.9);
+}
+/* Panes slide and fade in like macOS sheets; nothing moves under reduced motion. */
+.pane:not([hidden]) { animation: ultron-pane-in .32s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes ultron-pane-in { from { opacity: 0; transform: translateY(6px) scale(.995); filter: blur(2px); } to { opacity: 1; transform: none; filter: none; } }
+@media (prefers-reduced-motion: reduce) { .pane:not([hidden]) { animation: none; } }
