@@ -1136,8 +1136,14 @@
     ];
   }
 
+  function corePage() {
+    return [el('div', { className: 'group' }, el('div', { className: 'ghead' },
+      el('h2', {}, '3D Core'), el('p', { textContent: 'Ultron in full 3D. Drag to turn him; he follows your cursor when you let go.' })),
+      window.UltronCore3D ? window.UltronCore3D.node() : el('p', { textContent: '3D is not available here.' }))];
+  }
+
   // ---------------------------------------------------------------- render
-  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, about: aboutPage, whatsnew: whatsNewPage };
+  const PANES = { home, core: corePage, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, about: aboutPage, whatsnew: whatsNewPage };
   // Pages by tab name, in a Map so no name can reach an object's built-in methods.
   const PAGES = new Map(Object.entries(PANES));
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
