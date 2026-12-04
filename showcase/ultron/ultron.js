@@ -7,10 +7,10 @@
   const $ = (id) => document.getElementById(id);
   const TAURI = window.__TAURI__?.core?.invoke;
   const invoke = TAURI ?? (async () => {});
-  const send = (msg) => (!TAURI && String(msg?.type).startsWith('vault_') ? window.__previewVault?.(msg) : invoke('sidecar_send', { msg }).catch(() => {}));
+  const send = (msg) => (!TAURI && /^(vault|knowledge)_/.test(String(msg?.type)) ? window.__previewVault?.(msg) : invoke('sidecar_send', { msg }).catch(() => {}));
   const hide = () => invoke('panel_hide').catch(() => {});
   const act = (id, away = false) => { if (away) hide(); send({ type: 'menu', id }); };
-  const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.flat().filter((k) => k != null)); return n; };
+  const el = (tag, props = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(props)) { if (k.includes('-')) n.setAttribute(k, v); else n[k] = v; } n.append(...kids.flat().filter((k) => k != null)); return n; };
   const body = document.body;
   let state = null, tele = null, mode = 'face';
   try { mode = localStorage.getItem('ultron.mode') === 'command' ? 'command' : 'face'; } catch {}
@@ -119,12 +119,66 @@
         el('button', { type: 'button', className: 'x danger', textContent: 'Forget', ariaLabel: `Forget: ${m.content}`, onclick: () => vsend('vault_forget', { id: m.id }) }))))
       : [el('li', { className: 'empty', textContent: vp.q ? 'Nothing in the vault matches.' : 'The vault is empty.' })]));
   }
-  function setVault(open) {
-    vp.open = open; $('vaultpage').hidden = !open; $('d-vault').setAttribute('aria-pressed', String(open));
-    body.classList.toggle('vault-open', open);
-    if (open) { vsend('vault_query'); setTimeout(() => $('vp-q').focus(), 50); }
+  // Pages over the stage: vault or knowledge (one at a time).
+  let page = null;
+  const smooth = (go) => (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches ? document.startViewTransition(go) : go());
+  function setPage(p) {
+    page = p; vp.open = p === 'vault';
+    $('vaultpage').hidden = p !== 'vault'; $('knowpage').hidden = p !== 'knowledge';
+    $('d-vault').setAttribute('aria-pressed', String(p === 'vault')); $('d-know').setAttribute('aria-pressed', String(p === 'knowledge'));
+    body.classList.toggle('vault-open', !!p);
+    if (p === 'vault') { vsend('vault_query'); setTimeout(() => $('vp-q').focus(), 50); }
+    if (p === 'knowledge') send({ type: 'knowledge_topics' });
   }
-  $('d-vault').onclick = () => { const go = () => setVault(!vp.open); if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(go); else go(); };
+  const setVault = (open) => setPage(open ? 'vault' : null);
+  $('d-vault').onclick = () => smooth(() => setPage(page === 'vault' ? null : 'vault'));
+  $('d-know').onclick = () => smooth(() => setPage(page === 'knowledge' ? null : 'knowledge'));
+  // ---------------------------------------------------------------- Knowledge page
+  let kTopic = null;
+  function renderTopics(r) {
+    $('kp-stat').textContent = `${r.topics.length} topic${r.topics.length === 1 ? '' : 's'}${r.due ? ` · ${r.due} due for re-check` : ''}`;
+    $('kp-topics').replaceChildren(...(r.topics.length ? r.topics.map((t) => el('li', {}, el('button', { type: 'button', className: `kp-topic${t.topic === kTopic ? ' on' : ''}`, onclick: () => { kTopic = t.topic; send({ type: 'knowledge_topic', topic: t.topic }); for (const b of $('kp-topics').querySelectorAll('.kp-topic')) b.classList.toggle('on', b.dataset.t === t.topic); }, 'data-t': t.topic },
+      el('span', { className: 'kt-name', textContent: t.topic }),
+      el('span', { className: 'kt-meta', textContent: `${t.findings} finding${t.findings === 1 ? '' : 's'} · ${t.publishers} source${t.publishers === 1 ? '' : 's'}${t.contradictions ? ` · ${t.contradictions} contra` : ''}` }))))
+      : [el('li', { className: 'empty', textContent: 'No research saved yet. Ask ULTRON to research something, or wait for the World briefing.' })]));
+  }
+  function renderTopic(r) {
+    const day = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    $('kp-detail').replaceChildren(
+      el('h3', { textContent: r.topic }),
+      el('p', { className: `kp-badge${r.singleSource ? ' warn' : ''}`, textContent: r.singleSource ? `Single source: only ${r.sources} independent source${r.sources === 1 ? '' : 's'}` : `${r.sources} independent sources` }),
+      el('ul', { className: 'kp-claims' }, r.claims.map((c) => el('li', { className: `claim ${c.stance}${c.stale ? ' stale' : ''}` },
+        el('p', { textContent: c.claim }),
+        el('div', { className: 'claim-foot' },
+          el('span', { textContent: [c.publisher, c.published && `published ${c.published}`, `retrieved ${day(c.retrieved)}`, c.stance !== 'supports' && c.stance, c.stale && 'needs re-check'].filter(Boolean).join(' · ') }),
+          el('a', { href: c.url, rel: 'noreferrer', textContent: 'Source', onclick: (e) => { if (TAURI) { e.preventDefault(); send({ type: 'open_url', url: c.url }); } } }))))));
+  }
+  // ---------------------------------------------------------------- Command palette (Ctrl+K)
+  const COMMANDS = [
+    ['Face mode', () => { setPage(null); setMode('face'); }], ['Command Center', () => { setPage(null); setMode('command'); }],
+    ['Memory Vault', () => setPage('vault')], ['Knowledge', () => setPage('knowledge')],
+    ['Ask ULTRON', () => act('ask', true)], ['Look at an area', () => act('snap', true)], ['Show my list', () => act('list', true)],
+    ['New chat', () => act('new')], ['Stop', () => act('stop')], ['Run self-check', () => send({ type: 'self_check' })],
+    ['Settings', () => { location.href = '../panel/index.html'; }],
+  ];
+  let palSel = 0, palItems = [];
+  function palRender() {
+    const q = $('pal-q').value.trim().toLowerCase();
+    palItems = COMMANDS.filter(([n]) => n.toLowerCase().includes(q));
+    if (q.length > 1) palItems.push([`Search memories for "${$('pal-q').value.trim()}"`, () => { setPage('vault'); vp.q = $('pal-q').value.trim(); $('vp-q').value = vp.q; vsend('vault_query'); }]);
+    palSel = Math.min(palSel, Math.max(0, palItems.length - 1));
+    $('pal-list').replaceChildren(...palItems.map(([n, fn], i) => el('li', { role: 'option', ariaSelected: String(i === palSel), className: i === palSel ? 'sel' : '', textContent: n, onclick: () => { palClose(); fn(); } })));
+  }
+  const palOpen = () => { $('palette').hidden = false; $('pal-q').value = ''; palSel = 0; palRender(); $('pal-q').focus(); };
+  const palClose = () => { $('palette').hidden = true; };
+  $('pal-q').addEventListener('input', () => { palSel = 0; palRender(); });
+  $('pal-q').addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { palSel = Math.min(palSel + 1, palItems.length - 1); palRender(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { palSel = Math.max(palSel - 1, 0); palRender(); e.preventDefault(); }
+    else if (e.key === 'Enter') { const it = palItems[palSel]; palClose(); it?.[1](); }
+    else if (e.key === 'Escape') { palClose(); e.stopPropagation(); }
+  });
+  $('palette').addEventListener('click', (e) => { if (e.target === $('palette')) palClose(); });
 
   // Actions.
   $('d-ask').onclick = () => act('ask', true);
@@ -135,7 +189,8 @@
   $('to-settings').onclick = () => { location.href = `../panel/index.html${TAURI ? '' : location.search}`; };
   $('close').onclick = hide;
   addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { if (vp.open) setVault(false); else hide(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if ($('palette').hidden) palOpen(); else palClose(); return; }
+    if (e.key === 'Escape') { if (!$('palette').hidden) palClose(); else if (page) setPage(null); else hide(); }
     else if ((e.ctrlKey || e.metaKey) && e.key === '.') setMode(mode === 'command' ? 'face' : 'command');
   });
 
@@ -149,6 +204,8 @@
   window.__panel = (m) => {
     if (m.kind === 'telemetry') { tele = m.t; setTele(); }
     else if (m.kind === 'vault') renderVault(m);
+    else if (m.kind === 'knowledge') renderTopics(m);
+    else if (m.kind === 'knowledge_topic') renderTopic(m);
     else if (m.kind === 'state') { state = m.state; render(); }
   };
   window.__panelOpen = () => { body.classList.remove('shut'); };
@@ -188,7 +245,11 @@
       { id: 'm3', kind: 'project', content: 'The trading bot paper-trades ES futures', statedBy: 'user', confidence: 1, validFrom: at - 864e5 * 9, validTo: at - 864e5, key: 'bot instrument', source: 'chat' },
       { id: 'm4', kind: 'research', content: 'Example finding with its publisher, URL and date', statedBy: 'inferred', confidence: 0.5, validFrom: at - 36e5, source: 'World briefing' }];
     const realSend = send;
-    window.__previewVault = (msg) => { const items = sample.filter((m) => (msg.history || !m.validTo) && (!msg.kind || m.kind === msg.kind) && (!msg.q || m.content.toLowerCase().includes(msg.q.toLowerCase()))); window.__panel({ kind: 'vault', items, stats: { current: 3, past: 1 }, note: msg.type === 'vault_query' ? '' : 'Preview only: nothing was changed.' }); };
+    const ktopics = [{ topic: 'news 2026-12-04 chip export rules', findings: 3, publishers: 2, contradictions: 0 }, { topic: 'nq futures margin', findings: 2, publishers: 1, contradictions: 1 }];
+    window.__previewVault = (msg) => {
+      if (msg.type === 'knowledge_topics') return window.__panel({ kind: 'knowledge', topics: ktopics, due: 1 });
+      if (msg.type === 'knowledge_topic') return window.__panel({ kind: 'knowledge_topic', topic: msg.topic, sources: 1, singleSource: true, claims: [{ claim: 'Example finding saved by the research engine', url: 'https://example.com', publisher: 'example.com', published: '2026-12-03', retrieved: at, stance: 'supports' }, { claim: 'An example of a contradicting source', url: 'https://example.org', publisher: 'example.org', retrieved: at - 864e5 * 40, stance: 'contradicts', stale: true }] }); const items = sample.filter((m) => (msg.history || !m.validTo) && (!msg.kind || m.kind === msg.kind) && (!msg.q || m.content.toLowerCase().includes(msg.q.toLowerCase()))); window.__panel({ kind: 'vault', items, stats: { current: 3, past: 1 }, note: msg.type === 'vault_query' ? '' : 'Preview only: nothing was changed.' }); };
     if (q.get('vault')) setVault(true);
+    if (q.get('page')) setPage(q.get('page'));
   }
 })();

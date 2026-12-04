@@ -7,7 +7,7 @@
 import { CONFIG_PATH, DATA_DIR, ROAMIES_DIR } from './datadir.mjs';
 import { Agent } from '@kenkaiiii/gg-agent';
 import { ClaudeCodeAgent, claudeCodeInstaller, closeSpare } from './claudecode.mjs';
-import { SAFE, checkDrawAction, checkLink, checkMcpCall, checkOpen, checkRead, checkWrite, isYes, redactArgs } from './safety.mjs';
+import { SAFE, checkDrawAction, checkFetch, checkLink, checkMcpCall, checkOpen, checkRead, checkWrite, isYes, redactArgs } from './safety.mjs';
 import { agentsRoot, createAgents, holdAfterLaunch, newsDesk, wantsAgent } from './agents.mjs';
 import { agentEvents, stallWatch } from './agentstream.mjs';
 import { CATALOG_PROVIDERS, createCatalogs } from './catalogs.mjs';
@@ -3167,9 +3167,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'user_click' && Number.isFinite(m.x) && Number.isFinite(m.y)) ink.userClick({ x: m.x, y: m.y, role: String(m.role ?? ''), app: String(m.app ?? ''), acts: m.acts === true });
   else if (m.type === 'update_status') onUpdateStatus(m);
   // The panel's System page and command center ask for live PC telemetry while they're open.
-  else if (typeof m.type === 'string' && m.type.startsWith('vault_')) vaultMessage(vault(), m, { exportDir: path.join(STORE_DIR, 'exports'), writeFile: (f, d) => fs.mkdir(path.dirname(f), { recursive: true }).then(() => fs.writeFile(f, d, { mode: 0o600 })) })
-    .then((r) => { if (r && panelOpen) send({ type: 'panel', msg: r }); if (r && m.type !== 'vault_query' && m.type !== 'vault_history') panel(); })
+  else if (typeof m.type === 'string' && (m.type.startsWith('vault_') || m.type.startsWith('knowledge_'))) vaultMessage(vault(), m, { exportDir: path.join(STORE_DIR, 'exports'), writeFile: (f, d) => fs.mkdir(path.dirname(f), { recursive: true }).then(() => fs.writeFile(f, d, { mode: 0o600 })) })
+    .then((r) => { if (r && panelOpen) send({ type: 'panel', msg: r }); if (r && m.type.startsWith('vault_') && m.type !== 'vault_query' && m.type !== 'vault_history') panel(); })
     .catch((e) => { logLine('vault_error', { where: m.type, error: e.message }); if (panelOpen) send({ type: 'panel', msg: { kind: 'vault', error: e.message } }); });
+  else if (m.type === 'open_url' && /^https?:\/\//i.test(String(m.url ?? ''))) checkFetch(String(m.url)).then((v) => { if (v.level !== 'block') openUrl(String(m.url)); }).catch(() => {});
   else if (m.type === 'self_check') capabilities(0).then(() => panel()).catch(() => {});
   else if (m.type === 'telemetry') telemetry().then((t) => panelOpen && send({ type: 'panel', msg: { kind: 'telemetry', t } })).catch(() => {});
   // Wayland: the guide or panel copies one of the commands to bind (only those, never other text).

@@ -246,6 +246,7 @@ export function openVault(file) {
     return { topic: String(topic).trim().toLowerCase(), claims: rows, sources: hosts.size, singleSource: hosts.size < 2,
       contradictions: rows.filter((r) => r.stance === 'contradicts'), stale: rows.filter((r) => r.review_by && r.review_by < at) };
   }
+  const claimTopics = ({ limit = 100 } = {}) => db.prepare("SELECT topic, COUNT(*) AS findings, COUNT(DISTINCT publisher) AS publishers, SUM(stance = 'contradicts') AS contradictions, MAX(retrieved) AS latest FROM claims GROUP BY topic ORDER BY latest DESC LIMIT ?").all(limit);
   const dueForReview = ({ at = now(), limit = 50 } = {}) => db.prepare('SELECT * FROM claims WHERE review_by < ? ORDER BY review_by LIMIT ?').all(at, limit);
 
   // ---- audit log: append-only (triggers refuse updates and deletes) and hash-chained, so a gap or an edit shows ----
@@ -367,7 +368,7 @@ export function openVault(file) {
   }
 
   const raw = db; // for tests that try to tamper; never used by the app
-  return { _db: raw, recordAdd, recordUpdate, recordList, recordRemove, upsertProject, getProject, listProjects, projectNote, projectBrief, projectsIn, appendAudit, auditRecent, verifyAudit, addClaim, topicClaims, findClaims, topicEvidence, dueForReview, setPinned, recordOutcome, rateOutcome, outcomes, outcomeStats, forgetKey, importLegacyFacts, remember, forget, search, history, current, relate, related, get, exportAll, importAll, stats, backup, close: () => db.close() };
+  return { _db: raw, claimTopics, recordAdd, recordUpdate, recordList, recordRemove, upsertProject, getProject, listProjects, projectNote, projectBrief, projectsIn, appendAudit, auditRecent, verifyAudit, addClaim, topicClaims, findClaims, topicEvidence, dueForReview, setPinned, recordOutcome, rateOutcome, outcomes, outcomeStats, forgetKey, importLegacyFacts, remember, forget, search, history, current, relate, related, get, exportAll, importAll, stats, backup, close: () => db.close() };
 }
 
 /** One line per memory for the model's context, with provenance the user can see. */

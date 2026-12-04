@@ -40,3 +40,14 @@ assert.match(r.note, /Forgot 2 entries/);
 assert.equal((await vaultMessage(null, { type: 'vault_query' }, io)).error, 'The Memory Vault is not available.');
 v.close();
 console.log('vault page tests: passed');
+{
+  const v2 = openVault(':memory:');
+  v2.addClaim({ topic: 'moon tides', claim: 'The Moon drives most of the ocean tides', url: 'https://nasa.gov/a' });
+  v2.addClaim({ topic: 'moon tides', claim: 'Tides would be about a third as strong without it', url: 'https://noaa.gov/b' });
+  const k = await vaultMessage(v2, { type: 'knowledge_topics' }, io);
+  assert.equal(k.topics[0].topic, 'moon tides'); assert.equal(k.topics[0].findings, 2); assert.equal(k.topics[0].publishers, 2);
+  const tpc = await vaultMessage(v2, { type: 'knowledge_topic', topic: 'Moon Tides' }, io);
+  assert.equal(tpc.claims.length, 2); assert.equal(tpc.singleSource, false); assert.match(tpc.report, /Sources:/);
+  v2.close();
+  console.log('knowledge page tests: passed');
+}

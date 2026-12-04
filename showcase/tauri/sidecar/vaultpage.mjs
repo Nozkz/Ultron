@@ -1,7 +1,7 @@
 // The Memory Vault page's requests, from the ULTRON window to the vault. Pure (vault and file writer passed in),
 // so it is tested without the app. Every reply is the vault's real content; nothing is invented for display.
 import path from 'node:path';
-import { KINDS, vaultMarkdown } from './vault.mjs';
+import { evidenceReport, KINDS, vaultMarkdown } from './vault.mjs';
 
 const pick = (m) => ({ id: m.id, kind: m.kind, key: m.key, content: m.content, project: m.project, source: m.source, statedBy: m.stated_by,
   confidence: m.confidence, importance: m.importance, pinned: !!m.pinned, validFrom: m.valid_from, validTo: m.valid_to, recordedAt: m.recorded_at, score: m.score });
@@ -32,6 +32,8 @@ export async function vaultMessage(v, m, { exportDir, writeFile, now = Date.now 
       return { ...list(m.q ?? '', m), note: `Exported ${dump.memories.length} memories to ${md} and ${path.basename(json)}.`, exported: [json, md] };
     }
     case 'vault_backup': { const f = v.backup(path.join(exportDir, `ultron-vault-backup-${new Date(now()).toISOString().replace(/[:.]/g, '-')}.db`)); return { ...list(m.q ?? '', m), note: `Backup saved: ${f}` }; }
+    case 'knowledge_topics': return { kind: 'knowledge', topics: v.claimTopics(), due: v.dueForReview({ limit: 200 }).length };
+    case 'knowledge_topic': { const ev = v.topicEvidence(String(m.topic ?? '')); return { kind: 'knowledge_topic', topic: ev.topic, report: evidenceReport(ev), claims: ev.claims.map((c) => ({ id: c.id, claim: c.claim, url: c.url, publisher: c.publisher, published: c.published, retrieved: c.retrieved, stance: c.stance, confidence: c.confidence, stale: c.review_by < now() })), sources: ev.sources, singleSource: ev.singleSource }; }
     default: return null;
   }
 }

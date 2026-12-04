@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-04 — Knowledge page, command palette
+- Knowledge page over the research store; Ctrl+K palette; safe link opening from the window.
+
 ## 2026-12-04 — M12 injection guard
 - `injection.mjs` + tool wrapping: scan untrusted content, taint the turn, ask before outward actions; flagged content logged in the audit chain.
 
