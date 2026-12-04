@@ -21,9 +21,9 @@
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
   // ---------- look ----------
-  const INK = '#dcfff6', ACCENT = '#78ffe2';
+  const INK = '#f2e9e9', ACCENT = '#ff3a30';
   // The LED levels JARVIS is drawn in (12-sidekick.js), level 0 never drawn here: the capsule is the dark.
-  const PAL = [null, 'rgb(14,92,96)', 'rgb(40,196,184)', 'rgb(120,255,226)', 'rgb(230,255,250)'];
+  const PAL = [null, 'rgb(92,10,16)', 'rgb(205,22,30)', 'rgb(255,58,48)', 'rgb(255,232,226)'];
   const L = PAL.length - 1;
   // Fillet where the capsule meets the top edge, flowing into the screen like the notch's own corners.
   const FILLET = 9;
@@ -34,9 +34,9 @@
   const DROP_ROW = 40, GAP = 15;
 
   const css = `
-.nc { --ink: ${INK}; --ink-2: rgba(220,255,246,.62); --ink-3: rgba(220,255,246,.38); --accent: ${ACCENT};
+.nc { --ink: ${INK}; --ink-2: rgba(242,233,233,.62); --ink-3: rgba(242,233,233,.38); --accent: ${ACCENT};
   --w: 180px; --h: 32px; --r: 0px; --f: ${FILLET}px;
-  --y: 0px; --gl: .4; --gr: .4; --glow-a: #6fd6ff; --glow-b: #2a6bff;
+  --y: 0px; --gl: .4; --gr: .4; --glow-a: #df8f92; --glow-b: #2a6bff;
   position: fixed; top: var(--y); left: 50%; z-index: 9; box-sizing: border-box; width: var(--w); height: var(--h);
   transform-origin: 50% 0;
   /* Centred by its left edge (the host sets it from var(--w)), never a percentage translate: WebKit freezes those at
@@ -121,11 +121,11 @@
 .nc:not(.drop) .nc-glow.r { right: calc(var(--f) - var(--row) * 1.5); }
 /* Each state has its colour: listening cyan, thinking indigo, responding blue, waiting for an OK a calm teal,
    trouble amber. The colours ease from one to the next (registered properties, see @property below). */
-.nc[data-mode="listen"] { --glow-a: #7ff3ff; --glow-b: #1fa8ff; }
+.nc[data-mode="listen"] { --glow-a: #e29c9e; --glow-b: #ff1f26; }
 .nc[data-mode="think"], .nc[data-mode="tool"] { --glow-a: #a9b6ff; --glow-b: #5a4dff; }
-.nc[data-mode="ask"] { --glow-a: #8ff5e0; --glow-b: #1fb5a0; }
+.nc[data-mode="ask"] { --glow-a: #dea6a8; --glow-b: #b51f24; }
 .nc[data-mode="error"] { --glow-a: #ffcf86; --glow-b: #ff6a2f; }
-@property --glow-a { syntax: '<color>'; inherits: true; initial-value: #6fd6ff; }
+@property --glow-a { syntax: '<color>'; inherits: true; initial-value: #df8f92; }
 @property --glow-b { syntax: '<color>'; inherits: true; initial-value: #2a6bff; }
 .nc-mark { flex: none; color: #fff; font: 800 15px/1 "Doto", "Martian Mono", "Roamies Arabic", ui-monospace, monospace;
   letter-spacing: .02em; text-shadow: 0 0 10px rgba(0, 30, 90, .55); white-space: nowrap; }
@@ -175,11 +175,11 @@
    system draws it over the content (macOS's default) or beside it; the words keep the same width either way. */
 .nc-text { --sb: 12px; margin: 0 calc(-1 * var(--sb)) 0 0; padding-right: var(--sb); box-sizing: border-box; scrollbar-gutter: stable;
   max-height: ${MAX_BODY}px; overflow: hidden auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink);
-  scrollbar-width: thin; scrollbar-color: rgba(120,255,226,.35) transparent;
+  scrollbar-width: thin; scrollbar-color: rgba(255,58,48,.35) transparent;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); }
 /* Long replies scroll (wheel or trackpad); the edges fade only where there's more to see. */
 .nc-text::-webkit-scrollbar { width: 6px; }
-.nc-text::-webkit-scrollbar-thumb { background: rgba(120,255,226,.35); border-radius: 3px; }
+.nc-text::-webkit-scrollbar-thumb { background: rgba(255,58,48,.35); border-radius: 3px; }
 .nc-text::-webkit-scrollbar-track { background: transparent; }
 .nc-text.top { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent 100%); }
 .nc-text.end { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px); }
@@ -189,7 +189,7 @@
 .nc-line:dir(rtl) { font-family: "Roamies Arabic RTL", "Martian Mono", "Roamies Arabic", ui-monospace, Menlo, monospace; }
 .nc-choices { display: flex; gap: 8px; margin-top: 12px; }
 .nc-choices button { font: inherit; letter-spacing: inherit; border-radius: 999px; padding: 4px 14px; cursor: pointer;
-  border: 1px solid rgba(120,255,226,.45); background: transparent; color: var(--ink); }
+  border: 1px solid rgba(255,58,48,.45); background: transparent; color: var(--ink); }
 .nc-choices button:first-child { background: var(--accent); border-color: var(--accent); color: #000; }
 .nc-choices button.sel { outline: 2px solid var(--ink); outline-offset: 2px; }
 .nc-choices button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -579,7 +579,7 @@
     // An echo underneath, flipped and dim, then the glow, then a bright core.
     path(-0.55); wctx.strokeStyle = 'rgba(70, 140, 255, .35)'; wctx.lineWidth = 1.2; wctx.shadowBlur = 0; wctx.stroke();
     path(1); wctx.strokeStyle = 'rgba(80, 170, 255, .55)'; wctx.lineWidth = 3.2; wctx.shadowColor = '#3d8bff'; wctx.shadowBlur = 8; wctx.stroke();
-    path(1); wctx.strokeStyle = '#e9fbff'; wctx.lineWidth = 1.3; wctx.shadowBlur = 0; wctx.stroke();
+    path(1); wctx.strokeStyle = '#f7f1f1'; wctx.lineWidth = 1.3; wctx.shadowBlur = 0; wctx.stroke();
   };
 
   const frame = (now) => {
@@ -628,7 +628,7 @@
   // and splits, two droplets fall after it and merge in, the pill wobbles as it settles. pour('in') runs it backwards:
   // the notch reaches down, the pill squashes, stretches up into it and melts away.
   const OUT_MS = 820, IN_MS = 620;
-  // Not on Linux: WebKitGTK draws the goo's filters as a solid black shape that breaks into stripes (#134).
+  // Not on Linux: WebKitGTK draws the goo's filters as a solid black shape that breaks into stripes (#441113).
   const LINUX = !!window.ROAMIE_LINUX;
   const pour = (dir) => {
     if (!drop() || reduced() || LINUX) { st.liq = null; return; }
@@ -641,7 +641,7 @@
   // [time, x, y]. Out: it stretches as it pulls away, pinches off, and the release bounces it wide, then settles.
   // In: it squashes, stretches up toward the notch as the neck takes it, and is drawn in.
   const JELLY_OUT = [[0, 0.5, 0.6], [0.4, 0.9, 1.14], [0.62, 1.06, 0.9], [0.82, 0.985, 1.02], [1, 1, 1]];
-  const JELLY_IN = [[0, 1, 1], [0.2, 1.05, 0.9], [0.58, 0.86, 1.14], [1, 0.5, 0.6]];
+  const JELLY_IN = [[1, 0, 0], [0.2, 1.05, 0.9], [0.58, 0.86, 1.14], [1, 0.5, 0.6]];
   // cubic-bezier(.33, .1, .3, 1), the jelly's easing.
   const ease = (t) => {
     let u = t;

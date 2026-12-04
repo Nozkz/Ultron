@@ -30,7 +30,19 @@
       meter = ac.createAnalyser(); meter.fftSize = 512; buf = new Float32Array(meter.fftSize);
       // The volume setting comes after the meter, so a quiet voice still moves the mouth fully.
       vol = ac.createGain(); vol.gain.value = volume;
-      out.connect(meter); meter.connect(vol); vol.connect(ac.destination);
+      // Ultron's voice: the dry voice plus a metallic comb (short feedback delay) and a low-end lift, so it sounds
+      // like it comes out of a machine. robotMix is 0 for the other looks.
+      if (!ac.createBiquadFilter || !ac.createDelay) { out.connect(meter); meter.connect(vol); vol.connect(ac.destination); }
+      else {
+      const lift = ac.createBiquadFilter(); lift.type = 'lowshelf'; lift.frequency.value = 180; lift.gain.value = 5;
+      const comb = ac.createDelay(0.05); comb.delayTime.value = 0.0085;
+      const fb = ac.createGain(); fb.gain.value = 0.42;
+      const tone = ac.createBiquadFilter(); tone.type = 'bandpass'; tone.frequency.value = 1400; tone.Q.value = 0.7;
+      wet = ac.createGain(); wet.gain.value = robotMix;
+      out.connect(lift); lift.connect(meter);
+      out.connect(comb); comb.connect(fb); fb.connect(comb); comb.connect(tone); tone.connect(wet); wet.connect(meter);
+      meter.connect(vol); vol.connect(ac.destination);
+      }
     }
     if (ac.state !== 'running') ac.resume().catch(() => {});
     return ac;
@@ -70,8 +82,9 @@
     s.onended = () => { live = live.filter((x) => x !== s); };
   };
 
-  let vol = null, volume = 1;
+  let vol = null, volume = 1, wet = null, robotMix = 0.55;
   R.voiceOut = {
+    setRobot(on) { robotMix = on ? 0.55 : 0; if (wet) wet.gain.value = robotMix; },
     setVolume(v) { volume = Number.isFinite(Number(v)) ? Math.max(0, Math.min(1, Number(v))) : 1; if (vol) vol.gain.value = volume; },
     handle(m) {
       if (m.stop) return stop();
