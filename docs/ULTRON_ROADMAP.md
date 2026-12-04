@@ -8,7 +8,7 @@ Each line is a vertical slice that leaves the app launchable and tests green.
 | M0 Audit, docs | done (this session) | — |
 | M1 Text chat, providers, cost meter | inherited, working | — |
 | M2 Memory Vault | core + tools done; next: feed vault into each turn, Vault page, local embeddings | 1–2 sessions |
-| M3 Voice: custom "Hey ULTRON" wake model, barge-in budget, latency tracer | partial (local voice exists) | 2–3 sessions |
+| M3 Voice: custom "Hey ULTRON" wake model, barge-in budget, latency tracer | wake word "Hey Ultron" + barge-in exist; latency tracer done; custom-trained wake model needs recordings on the user's PC | 1 session + user recordings |
 | M4 Tools/permissions/approvals/audit log (hash-chained) | mostly inherited; add audit log + tiers UI | 1–2 sessions |
 | M5 Delegation (Claude Code in worktrees) | inherited; add acceptance checks + Agent Center | 1–2 sessions |
 | M6 Research engine + Knowledge Center | missing | 2–3 sessions |

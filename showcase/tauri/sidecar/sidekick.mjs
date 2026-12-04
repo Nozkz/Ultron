@@ -55,6 +55,7 @@ import { handoffNote } from './quote.mjs';
 import { DELEGATE_MODES, SUBAGENTS, activeCrew, crewText, delegateNote, findSubagent } from './subagents.mjs';
 import { LEGION, LEGION_SIZE, findLegion, legionText, rank as legionRank } from './legion.mjs';
 import { openNetwork } from './network.mjs';
+import { createLatency, latencyText } from './latency.mjs';
 import { capsOf, devPlan, pickModel, plan as netPlan, reviewer as netReviewer } from './coordinator.mjs';
 import { JOB_KINDS, findModelByName, findModelMention, hybridOn, isChitchat, jobKinds, kindOfTool, parseSpec, pickHeavy, userDefault } from './route.mjs';
 import { becauseOf, createLimits, firstFree, isQuota, limitFrom, untilWords } from './limits.mjs';
@@ -261,9 +262,10 @@ let voiceProblemAt = 0;
 // Beats made on this computer (a Gemini voice's, or a Fish voice the app doesn't ship) are kept, so each voice
 // and model's are only made once.
 const BEAT_DIR = path.join(DATA_DIR, 'beats');
+const lat = createLatency({ log: (k, d) => logLine(k, d) }); // voice latency tracer (latency.mjs)
 const speech = createSpeaker({
   beatStore: { read: (name) => readJson(path.join(BEAT_DIR, `${name}.json`)), write: (name, data) => writeJson(path.join(BEAT_DIR, `${name}.json`), data) },
-  emit: (m) => ui(m),
+  emit: (m) => { if (m.kind === 'speech' && m.pcm) lat.mark('voiced'); ui(m); },
   log: (kind, data) => logLine(kind, data),
   // Once in a while, not on every reply: the text is there either way.
   onProblem: (what) => {
@@ -742,6 +744,7 @@ const agents = createAgents({
   },
 });
 tools.push(...agents.tools);
+tools.push({ name: 'voice_latency', description: 'Measured voice latency over recent spoken turns: transcript, first reply text and first spoken audio (median and p95 against budget), and barge-ins.', parameters: z.object({}), execute: async () => latencyText(lat.stats()) });
 // The Legion (legion.mjs): 100 narrow specialists the chat routes work to, so it stays on the conversation.
 tools.push({
   name: 'legion_find', description: `Pick the right specialist from the Legion (${LEGION_SIZE} narrow agents) for a job: returns the best few ids with what each does. Then send_agent with subagent set to that id.`,
@@ -1028,6 +1031,7 @@ const capabilityChecks = () => [
   { id: 'legion', name: 'Agent network', category: 'agents', run: () => { const on = crewNow().map((c) => c.id), n = network(); if (!n) return { status: 'missing', detail: 'needs the Memory Vault' }; const st = n.state(); return on.length ? { status: 'working', detail: `${st.agents.filter((a) => a.enabled).length} of ${LEGION_SIZE} agents enabled, ${st.agents.filter((a) => a.status === 'working').length} working` } : { status: 'degraded', detail: 'registry and engine ready; agents need subagent models (Model → Subagents)' }; } },
   { id: 'scheduler', name: 'Scheduler (routines)', category: 'agents', run: () => { const j = listJobs(); return { status: 'working', detail: `${j.length} routine${j.length === 1 ? '' : 's'}, ${j.filter((x) => x.paused).length} paused` }; } },
   { id: 'voice', name: 'Voice (speech in)', category: 'voice', run: () => (!VOICE_OK ? { status: 'missing', detail: 'no voice helper on this system' } : !config.voice ? { status: 'degraded', detail: 'turned off (Listening page)' } : voiceReady() ? { status: 'working', detail: 'local speech model ready' } : { status: 'degraded', detail: `speech model ${voiceModel.status}` }) },
+  { id: 'voice_latency', name: 'Voice latency', category: 'voice', run: () => { const x = lat.stats(); if (!x.turns) return { status: VOICE_OK && config.voice ? 'working' : 'degraded', detail: 'no spoken turns measured yet' }; const v = x.stages.voiced; return { status: v.n && v.p50 > v.budget ? 'degraded' : 'working', detail: v.n ? `first audio median ${v.p50} ms, p95 ${v.p95} ms (budget ${v.budget} ms)` : `transcript median ${x.stages.heard.p50 ?? '—'} ms` }; } },
   { id: 'wake', name: 'Wake word', category: 'voice', run: () => (!WAKE_OK ? { status: 'missing', detail: 'not supported on this system' } : config.wakeWord && config.voice ? { status: 'working', detail: `"Hey ${wakeName(config)}"` } : { status: 'degraded', detail: 'off' }) },
   { id: 'connections', name: 'Connections (MCP)', category: 'tools', run: () => { const c = mcp.status(); const bad = c.filter((x) => x.enabled && x.state !== 'connected'); return c.length ? { status: bad.length ? 'degraded' : 'working', detail: `${c.length - bad.length}/${c.length} connected${bad.length ? `; not working: ${bad.map((x) => x.name).join(', ')}` : ''}` } : { status: 'degraded', detail: 'none added yet' }; } },
   { id: 'files', name: 'File edits and commands', category: 'computer', run: () => (config.allowActions ? { status: 'working', detail: 'allowed (asks before risky ones)' } : { status: 'degraded', detail: 'off (General page)' }) },
@@ -1330,7 +1334,7 @@ async function onListCard(part, m) {
   logLine('list_card', { part, op });
 }
 // Every way a request is cancelled is logged with what did it, so a reply that never came can be traced.
-function interruptQuietly(by) { if (busy) { quiet = true; logLine('stopped', { by }); controller?.abort(); holdWake(false); } }
+function interruptQuietly(by) { if (busy) { if (by === 'listening') lat.bargeIn(); quiet = true; logLine('stopped', { by }); controller?.abort(); holdWake(false); } }
 
 // The live block is per-call state, not conversation: never save it.
 const withoutLive = (msgs) => msgs.map((m) => {
@@ -1790,6 +1794,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     for await (const e of agentEvents(agent.prompt(content))) {
       watch.event(e);
       if (e.type === 'text_delta') {
+        lat.mark('thought');
         const t = echo.push(e.text);
         if (launched) continue;
         if (hold != null) { hold += t; continue; }
@@ -2676,8 +2681,8 @@ function onVoice(m) {
   if (m.type === 'voice_state' && m.state === 'listening' && m.mode === 'wake') startLive('wake');
   if (m.type === 'voice_state' && m.state === 'idle' && live.on && live.waiting) setTimeout(() => { if (live.on && live.waiting && !live.heard && !busy) endLive('quiet'); }, 800);
   if (m.type === 'voice_state' && m.state === 'listening') { interruptQuietly('listening'); speech.stop(); warmUp(); if (VOICE_ON()) speech.prewarm(); } // talking over it stops it
-  else if (m.type === 'voice_state' && m.state === 'processing') frontSoon = { at: Date.now(), p: whereNow() };
-  else if (m.type === 'voice' && m.text?.trim()) {
+  else if (m.type === 'voice_state' && m.state === 'processing') { lat.spoke(); frontSoon = { at: Date.now(), p: whereNow() }; }
+  else if (m.type === 'voice' && m.text?.trim()) { lat.mark('heard');
     // Key release to the words arriving (mic tail and the recogniser finishing), to see what that step costs.
     if (typeof m.ms === 'number') logLine('voice_final', { ms: m.ms, via: String(m.via ?? ''), chars: m.text.trim().length });
     live.heard = true; live.waiting = false;

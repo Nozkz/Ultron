@@ -1,1 +1,2 @@
 - 2026-12-04: Agent network: registry 001–100, engine, coordinator, shared memory, model routing, tool permissions, Agents dashboard, develop workflow, evaluation (ADR-003).
+- 2026-12-04: Voice latency tracer (M3): stage timings, p50/p95 vs budget, barge-in count; stale status rows corrected.

@@ -13,7 +13,7 @@
 | Phone gateway | missing | — |
 | Research engine | missing | — |
 | ULTRON window: Face Mode + Command Center (`showcase/ultron/`) | working (real state, preview data only in a plain browser) | Playwright render, no page errors |
-| Faceted 3D face, rings, voice band, 13 states | working (2D canvas, real perspective) | same |
+| HUD rings, voice band, 12 states around the core | working (2D canvas over the 3D core) | Playwright render |
 | Roamies name removed from visible UI text, tray, menus, titles | working; data folder and registry key kept as "Roamies" so existing data survives (ADR-002) | `about`, `errors` tests |
 | Meshy 3D head (generated, 2.0M faces) | generated in Meshy; download needs a paid Meshy plan | — |
 | three.js r181 vendored for the WebGL core | added, not wired yet | — |
@@ -25,13 +25,13 @@
 | Memory Vault page (search, kinds, history, pin, forget, add, export JSON+Markdown, backup) | working | `vaultpage.test.mjs`, Playwright render |
 | Code harness: task on its own branch + worktree, ULTRON runs acceptance checks, diff report, never merges | working (tools code_task_start/verify/list/discard) | `codeharness.test.mjs` (real git repo) |
 | Research engine: sourced claims (topic, claim, URL, publisher, dates, one-sentence quote), duplicates refused, independent-source count, contradictions, review dates, cited reports | working (tools research_save/report/search; World briefing uses it) | `research.test.mjs` |
-| Knowledge Center page in the window | missing (research is reachable by voice/chat and in exports) | — |
+| Knowledge Center page in the window | working (Knowledge page: topics, sourced findings, contradictions, stale flags) | vaultpage.test |
 | Audit log: append-only (DB triggers), SHA-256 hash chain, every tool call / approval / model call (metadata only), tamper check in self_status | working (tool audit_log) | `audit.test.mjs` |
 | Project continuity: projects table, typed notes (decision/task/issue/progress), briefs, auto-detect from request text or the window in front, brief injected into the turn, Command Center list | working (tools project_set/note/brief/list) | `projects.test.mjs` |
 | Persona file (persona.json: name, address, tone, brevity, signature lines, status keyword) + persona_set tool; honesty rules always appended | working | `persona.test.mjs`, `looks.test.mjs` |
 | Phone gateway (Telegram bot): token in the system key store, one-time pairing code, unknown senders ignored, "ULTRON" = status report, requests run through the same brain, no approvals from the phone | working in code; needs a bot token from @BotFather to test live | `telegram.test.mjs` (fake API) |
 | SMS / phone calls | not built (needs a paid provider such as Twilio) | — |
-| 3D head (WebGL, three.js r181 vendored): sculpted android head (scripts/make_head.py → ultron/assets/ultron-head.glb), shader-drawn eyes/plate/joints/seam/core, scan line, state-driven emissive and motion; 2D rings/orbit/voice band around it; 2D face fallback without WebGL | working (rendered in headless Chromium); plate reflections need tuning on a real GPU | Playwright render, no errors |
+| 3D head (retired) | replaced by the crimson holographic core (core3d.js + hud.js); face.js / head3d.js / ultron-head.glb are no longer loaded | — |
 | Daily token budget for cloud models: off by default, warning at 80% once a day, hard stop at 100% until midnight (local models never stopped), blocked requests audited; tool `budget` | working | `budget.test.mjs` |
 | Dollar-cost meter | not built (sign-in plans have no per-call price; would need a price table per model) | — |
 | Modules (sidecar/modules/): trading research — journal, paper trades with point-value P&L, stats (win rate, profit factor, drawdown), disclaimer on every answer, no order tools; reselling — inventory, listing drafts, profit; content studio — video ideas and script packs with a board of what each still needs | working (tools) | `modules.test.mjs` |
@@ -52,3 +52,4 @@
 | Agent network: self-development workflow | Working, gated | Develop mode runs 8 stages: discovery → research → architect → build → tests → security → self-improvement → final audit. The last stage waits for the user's approval. Nothing is merged automatically. |
 | Agent network: background | Working while ULTRON runs | A daily "Agent network review" routine runs at 04:23, and the engine retries waiting work every 15 seconds. Running tasks are marked interrupted when the app closes and resume on the next start. Nothing runs while the PC is off. |
 | Agent network: evaluation | Working | evals.mjs checks that each agent can be selected by its own job words (at least 95 of 100). Performance comes only from real finished tasks; agents without finished work are shown as unrated, never scored. |
+| Voice latency tracer + barge-in count (M3) | working (needs real voice turns to show numbers) | latency.mjs: per spoken turn, time from end of speech to transcript, first reply text and first audio; median/p95 against budget (800 / 1500 / 2500 ms); barge-ins counted; voice_latency tool + self-status row; latency.test |
