@@ -4,7 +4,7 @@
   const R = window.Roamie;
   const KEY = 'roamie-sound';
   const NOTE = { C5: 523.25, E5: 659.25, G5: 783.99, A5: 880, C6: 1046.5, E6: 1318.5, G6: 1568 };
-  const GAP = { hop: 0.12, stomp: 0.2, bonk: 0.14, pip: 0.08, snore: 1, blip: 0.05, tick: 0.2, key: 0.03, scribble: 0.06, ping: 0.08 };
+  const GAP = { boot: 2, alert: 0.6, hop: 0.12, stomp: 0.2, bonk: 0.14, pip: 0.08, snore: 1, blip: 0.05, tick: 0.2, key: 0.03, scribble: 0.06, ping: 0.08 };
   let live = null, enabled = true, unlocked = false, volume = 1;
   const LEVEL = 0.22;
   try { enabled = localStorage.getItem(KEY) !== 'off'; } catch {}
@@ -129,10 +129,18 @@
     drop: (X, t) => tone(X, t, { wave: 'sine', f0: 1500, f1: 520, dur: 0.32, vol: 0.06 }),
     land: (X, t) => { tone(X, t, { f0: 210, f1: 80, dur: 0.1, vol: 0.34 }); hiss(X, t, { dur: 0.05, vol: 0.1, type: 'lowpass', f0: 700 }); },
     jump: (X, t) => tone(X, t, { f0: 240, f1: 760, dur: 0.18, vol: 0.2, vib: 25, vibRate: 22 }),
+    boot: (X, t) => {
+      tone(X, t, { wave: 'p25', f0: 55, f1: 110, dur: 0.9, vol: 0.5, attack: 0.3 });
+      tone(X, t + 0.05, { wave: 'p12', f0: 82, f1: 165, dur: 0.85, vol: 0.25, attack: 0.3 });
+      hiss(X, t, { dur: 0.9, vol: 0.12, type: 'lowpass', f0: 300, f1: 2400 });
+      tone(X, t + 0.95, { wave: 'sine', f0: 1760, f1: 1320, dur: 0.25, vol: 0.12 });
+    },
+    alert: (X, t) => { [0, 0.22].forEach((d) => tone(X, t + d, { wave: 'p25', f0: 196, f1: 147, dur: 0.16, vol: 0.4 })); },
     expand: (X, t) => { [0, 1, 2].forEach((i) => tone(X, t + i * 0.035, { wave: 'p12', f0: 700 + i * 260, dur: 0.04, vol: 0.14 })); },
   };
 
-  const start = () => { if (!live) { const ac = new AudioContext(); live = rig(ac, ac.destination); live.out.gain.value = LEVEL * volume; } live.ac.resume(); unlocked = true; };
+  let booted = false;
+  const start = () => { if (!live) { const ac = new AudioContext(); live = rig(ac, ac.destination); live.out.gain.value = LEVEL * volume; } live.ac.resume(); unlocked = true; if (!booted) { booted = true; setTimeout(() => R.sfx?.play('boot'), 60); } };
   if (window.ROAMIE_AUTOSOUND) start();
   addEventListener('pointerdown', start, { capture: true });
   addEventListener('keydown', start, { capture: true });
