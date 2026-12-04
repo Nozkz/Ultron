@@ -893,12 +893,14 @@ function vaultRecall(context) {
 }
 function vaultMirror(f) { try { vault()?.remember({ content: f.text, kind: 'semantic', key: `fact:${f.id}`, source: 'memory-pass', statedBy: 'user', confidence: 0.9 }); } catch (e) { logLine('vault_error', { where: 'mirror', error: e.message }); } }
 async function forgetEverywhere(id) { const f = await forgetFact(id); try { vault()?.forgetKey(`fact:${id}`); } catch {} return f; }
+const audit = (kind, name, detail) => { try { vault()?.appendAudit({ kind, name, detail }); } catch (e) { logLine('vault_error', { where: 'audit', error: e.message }); } };
 let lastOutcomeId = null;
 function vaultOutcome(o) { try { return (lastOutcomeId = vault()?.recordOutcome(o) ?? null); } catch (e) { logLine('vault_error', { where: 'outcome', error: e.message }); return null; } }
 
 // ---------- self-knowledge: what ULTRON can do right now, checked, not assumed ----------
 const capabilityChecks = () => [
   { id: 'vault', name: 'Memory Vault', category: 'memory', run: () => { const v = vault(); if (!v) return { status: 'missing', detail: 'could not open the vault database' }; const st = v.stats(); v.search('ultron', { limit: 1 }); return { status: 'working', detail: `${st.current ?? 0} current memories, ${st.past ?? 0} superseded` }; } },
+  { id: 'audit', name: 'Audit log', category: 'security', run: () => { const r = vault()?.verifyAudit(); return !r ? { status: 'missing', detail: 'vault unavailable' } : r.ok ? { status: 'working', detail: `${r.entries} entries, chain intact` } : { status: 'degraded', detail: `chain broken at entry ${r.brokenAt}` }; } },
   { id: 'model', name: 'Chat model', category: 'brain', run: () => (config.model ? { status: 'working', detail: `${config.provider}: ${modelName(config.model)}` } : { status: 'missing', detail: 'no model signed in (Model page)' }) },
   { id: 'claude_code', name: 'Claude Code harness (coding agents)', category: 'brain', run: async () => ((await claudeCodeRoute('anthropic')) ? { status: 'working', detail: 'signed in' } : { status: 'missing', detail: 'needs a Claude sign-in on the Model page' }) },
   { id: 'agents', name: 'Background agents', category: 'agents', run: () => ({ status: 'working', detail: `${agents.running()} running` }) },
@@ -1706,6 +1708,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         if (toolNames.get(e.toolCallId) === 'send_agent') { if (e.isError) release(); else { launched = true; hold = null; hatching = false; } }
         { const n = toolNames.get(e.toolCallId); if (e.isError) learn.bad++; else if (n !== 'plan_steps' && n !== 'use_skill') learn.ok++; if (n === 'save_skill' && !e.isError) learn.saved = true; }
         activity.end(e.toolCallId, e.isError); panel();
+        audit('tool', toolNames.get(e.toolCallId) ?? 'unknown', `${e.isError ? 'error' : 'ok'}${e.durationMs != null ? `, ${e.durationMs} ms` : ''}, turn ${turn}`);
         logLine(e.isError ? 'tool_error' : 'tool_done', { turn, id: e.toolCallId, ms: e.durationMs, result: String(e.result ?? '').replace(/\s+/g, ' ').slice(0, e.isError ? 1000 : 400) });
         if (e.isError && toolNames.get(e.toolCallId) !== 'plan_steps') trail.error(typeof e.result === 'string' ? e.result : '');
         if (process.env.ROAMIES_USAGE) console.error(`[tool_end] ${e.isError ? 'ERROR' : 'ok'} ${Date.now() - (toolT.get(e.toolCallId) ?? Date.now())}ms ${String(typeof e.result === 'string' ? e.result : JSON.stringify(e.result ?? '')).replace(/\s+/g, ' ').slice(0, 160)}`);
@@ -1737,6 +1740,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     ui({ kind: 'agent', e: stalled ? { type: 'error', message: stallMessage(), speech: voice?.id ?? null } : { type: 'done', speech: voice?.id ?? null, ...(listen ? { listen } : {}), ...(rate ? { rate } : {}) } });
     logUsage({ ...use, ms: Date.now() - use.t });
     learnAfter = !config.lite && shouldLearn({ on: config.learnSkills !== false, okTools: learn.ok, errors: learn.bad, aborted: stalled || controller.signal.aborted, system: !turnWords, saved: learn.saved });
+    audit('model', use.model ?? 'unknown', `${use.calls} call(s), in ${use.in}, cache ${use.cacheRead}, out ${use.out}, ${Date.now() - use.t} ms`);
     vaultOutcome({ request: turnWords, model: use.model, ms: Date.now() - use.t, toolsOk: learn.ok, toolsFailed: learn.bad, status: stalled ? 'failed' : controller.signal.aborted ? 'cancelled' : 'completed', error: stalled ? 'stalled' : null });
     logLine('request_done', { turn, ms: Date.now() - use.t, calls: use.calls, tools: use.tools, in: use.in, cacheRead: use.cacheRead, cacheWrite: use.cacheWrite, out: use.out });
   } catch (err) {

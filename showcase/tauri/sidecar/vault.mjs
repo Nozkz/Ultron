@@ -4,7 +4,7 @@
 // Every row carries provenance: source (turn id, file, URL), who stated it (user / inferred / imported), confidence.
 // Secrets are never stored: text that looks like a key, password or card number is refused.
 import { DatabaseSync } from 'node:sqlite';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
@@ -73,6 +73,17 @@ END;
 CREATE TRIGGER IF NOT EXISTS claims_ad AFTER DELETE ON claims BEGIN
   INSERT INTO claims_fts(claims_fts, rowid, claim, topic, publisher) VALUES ('delete', old.rowid, old.claim, old.topic, old.publisher);
 END;
+CREATE TABLE IF NOT EXISTS audit (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  at INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  detail TEXT,
+  prev TEXT NOT NULL,
+  hash TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
 CREATE TABLE IF NOT EXISTS outcomes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at INTEGER NOT NULL,
@@ -218,6 +229,29 @@ export function openVault(file) {
       contradictions: rows.filter((r) => r.stance === 'contradicts'), stale: rows.filter((r) => r.review_by && r.review_by < at) };
   }
   const dueForReview = ({ at = now(), limit = 50 } = {}) => db.prepare('SELECT * FROM claims WHERE review_by < ? ORDER BY review_by LIMIT ?').all(at, limit);
+
+  // ---- audit log: append-only (triggers refuse updates and deletes) and hash-chained, so a gap or an edit shows ----
+  const auditHash = (prev, at, kind, name, detail) => createHash('sha256').update(`${prev}|${at}|${kind}|${name}|${detail ?? ''}`).digest('hex');
+  function appendAudit({ kind, name, detail = null, at } = {}) {
+    const k = String(kind ?? '').slice(0, 40), n = String(name ?? '').slice(0, 200), d = detail == null ? null : String(detail).slice(0, 500);
+    if (!k || !n) throw new Error('An audit entry needs a kind and a name.');
+    if (looksSecret(n) || looksSecret(d)) throw new Error('Audit entries never hold secrets.');
+    const prev = db.prepare('SELECT hash FROM audit ORDER BY seq DESC LIMIT 1').get()?.hash ?? 'genesis', t = at ?? now();
+    const hash = auditHash(prev, t, k, n, d);
+    db.prepare('INSERT INTO audit (at, kind, name, detail, prev, hash) VALUES (?, ?, ?, ?, ?, ?)').run(t, k, n, d, prev, hash);
+    return hash;
+  }
+  const auditRecent = ({ limit = 30, kind = null } = {}) => (kind ? db.prepare('SELECT * FROM audit WHERE kind = ? ORDER BY seq DESC LIMIT ?').all(kind, limit) : db.prepare('SELECT * FROM audit ORDER BY seq DESC LIMIT ?').all(limit));
+  /** Walks the whole chain: → { ok, entries, brokenAt } */
+  function verifyAudit() {
+    let prev = 'genesis', n = 0;
+    for (const r of db.prepare('SELECT * FROM audit ORDER BY seq').iterate()) {
+      n++;
+      if (r.prev !== prev || r.hash !== auditHash(r.prev, r.at, r.kind, r.name, r.detail)) return { ok: false, entries: n, brokenAt: r.seq };
+      prev = r.hash;
+    }
+    return { ok: true, entries: n, brokenAt: null };
+  }
   const setPinned = (id, on) => db.prepare('UPDATE memories SET pinned = ? WHERE id = ?').run(on ? 1 : 0, id).changes > 0;
   const stats = () => db.prepare('SELECT COUNT(*) AS total, SUM(valid_to IS NULL) AS current, SUM(valid_to IS NOT NULL) AS past FROM memories').get();
   /** Consistent copy of the whole vault to `file` (works while open). */
@@ -259,7 +293,8 @@ export function openVault(file) {
     return n;
   }
 
-  return { addClaim, topicClaims, findClaims, topicEvidence, dueForReview, setPinned, recordOutcome, rateOutcome, outcomes, outcomeStats, forgetKey, importLegacyFacts, remember, forget, search, history, current, relate, related, get, exportAll, importAll, stats, backup, close: () => db.close() };
+  const raw = db; // for tests that try to tamper; never used by the app
+  return { _db: raw, appendAudit, auditRecent, verifyAudit, addClaim, topicClaims, findClaims, topicEvidence, dueForReview, setPinned, recordOutcome, rateOutcome, outcomes, outcomeStats, forgetKey, importLegacyFacts, remember, forget, search, history, current, relate, related, get, exportAll, importAll, stats, backup, close: () => db.close() };
 }
 
 /** One line per memory for the model's context, with provenance the user can see. */

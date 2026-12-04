@@ -388,9 +388,11 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // A yes/no in an input bubble. Stop (or the turn ending) counts as no.
   // Only the yes/no is skipped (skipAllow: the user turned "Skip Allow prompts" on). BLOCK verdicts never reach here.
   async function confirm(question, ctx) {
-    if (skipAllow()) return true;
+    const note = (detail) => { try { getVault().appendAudit({ kind: 'approval', name: String(question).slice(0, 200), detail }); } catch {} };
+    if (skipAllow()) { note('allowed (ask-first is off)'); return true; }
     const answer = await ask({ placeholder: question, choices: ['Allow', "Don't allow"] }, ctx?.signal);
-    return isYes(answer);
+    const yes = isYes(answer); note(yes ? 'allowed' : 'denied');
+    return yes;
   }
 
   // The helper's screenshot: one window or app (even behind others), or the screen; shrunk by the helper itself.
@@ -1256,6 +1258,13 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       description: 'Search all saved research findings by words (any topic). Returns topic, claim, publisher and URL for each.',
       parameters: z.object({ query: z.string().min(2).max(200) }),
       execute: async ({ query }) => { const r = getVault().findClaims(query, { limit: 15 }); return r.length ? r.map((c) => `- [${c.topic}] ${c.claim} — ${c.publisher} ${c.url}${c.stance !== 'supports' ? ` (${c.stance})` : ''}`).join('\n') : 'No saved research matches.'; },
+    },
+    {
+      name: 'audit_log',
+      description: 'Read your own audit log (every tool call, approval and model call, newest first) and check that its hash chain is unbroken. kind: tool, approval or model to filter.',
+      parameters: z.object({ kind: z.enum(['tool', 'approval', 'model']).optional(), limit: z.number().int().min(1).max(100).optional() }),
+      execute: async ({ kind, limit }) => { const v = getVault(), chk = v.verifyAudit(), rows = v.auditRecent({ kind: kind ?? null, limit: limit ?? 30 });
+        return `Chain ${chk.ok ? 'intact' : `BROKEN at entry ${chk.brokenAt}`} (${chk.entries} entries).\n${rows.map((r) => `- ${new Date(r.at).toLocaleString()} [${r.kind}] ${r.name}${r.detail ? ` — ${r.detail}` : ''}`).join('\n') || '(empty)'}`; },
     },
     {
       name: 'self_status',

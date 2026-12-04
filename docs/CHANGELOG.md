@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-04 — M4 audit log
+- Hash-chained, append-only audit table in the vault; tool calls, approvals (allowed/denied) and model calls recorded; chain verified by the self-check.
+
 ## 2026-12-04 — M6 research engine
 - Claims table in the vault with FTS search, cross-checking by independent hosts, contradictions and freshness; `evidenceReport` cites numbered sources. Tools for chat and researcher agents; World briefing rewritten to save sourced claims.
 
