@@ -340,7 +340,7 @@
   // The header's Roamie: your look, reacting to what's going on. A short line beside it when something changes.
   // The same size and detail as the look tiles (fewer dots than that and the faces turn to noise).
   const avatar = liveRoamie($('avatar'), 100, 74, { y: 0.55 });
-  const QUIPS = { classic: 'Classic me!', jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'Ultron online. At your command, Sir.', anime: 'Yay, hi hi!', sarah: 'Hey, nice to meet you!', adrian: "Alright, let's do this.", rita: 'Shall we get to work?' };
+  const QUIPS = { classic: 'ULTRON online. Standing by, Sir.', jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', anime: 'Yay, hi hi!', sarah: 'Hey, nice to meet you!', adrian: "Alright, let's do this.", rita: 'Shall we get to work?' };
   let quipTimer = 0, seen = { look: null, update: null, opened: 0 };
   function quip(text, secs = 2.6) {
     const q = $('saying'), n = $('by');
@@ -359,10 +359,33 @@
   }
 
   // ---------------------------------------------------------------- Home
+  function fmtDur(s) { if (s == null) return 'N/A'; const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h}h ${m}m` : `${m}m`; }
+  const CORE_LABEL = { idle: 'Idle', thinking: 'Thinking', researching: 'Researching', executing: 'Executing', agents: 'Agents active', error: 'Needs attention' };
+  function commandCenter() {
+    const core = window.UltronCore ? window.UltronCore.node(state) : null, cs = window.UltronCore?.stateFrom(state) ?? 'idle';
+    const t = tele, open = (state.commitments ?? []).length, jobs = (state.jobs ?? []).length, conns = (state.connections ?? []).length;
+    const stat = (label, value, k) => el('div', { className: 'cc-stat' }, el('span', { className: 'cc-k', textContent: label }), el('span', { className: 'cc-v', textContent: value, 'data-tele': k ?? null }));
+    return el('div', { className: 'group cc' },
+      el('div', { className: 'cc-core' }, core,
+        el('div', { className: 'cc-state', role: 'status' }, el('span', { className: `cc-dot s-${cs}` }), CORE_LABEL[cs] ?? cs),
+        el('div', { className: 'cc-op', textContent: cs === 'error' ? (state.model ? state.status.text : 'Connect a model on the Model page') : state.status.text })),
+      el('div', { className: 'cc-grid' },
+        stat('Brain', state.model ? `${state.model.name}` : 'No model'),
+        stat('Memory', `${(state.facts ?? []).length} facts`),
+        stat('Open tasks', String(open)),
+        stat('Routines', String(jobs)),
+        stat('Connections', String(conns)),
+        stat('CPU', t?.cpu.pct == null ? 'measuring' : `${Math.round(t.cpu.pct)}%`, 'cpu'),
+        stat('RAM', t ? `${Math.round(t.ram.pct)}%` : '–', 'ram'),
+        stat('GPU', t ? (t.gpu.available ? `${Math.round(t.gpu.util)}%` : 'N/A') : '–', 'gpu'),
+        stat('Uptime', fmtDur(t?.appUptimeS), 'up')));
+  }
+
   function home() {
     const u = state.update;
     const mac = state.os === 'mac';
     return [
+      commandCenter(),
       el('div', { className: 'group' },
         el('h2', { className: 'sr-only', textContent: 'Actions' }),
         el('div', { className: 'actions' },
@@ -1142,8 +1165,26 @@
       window.UltronCore3D ? window.UltronCore3D.node() : el('p', { textContent: '3D is not available here.' }))];
   }
 
+  function systemPage() {
+    const t = tele;
+    const bar = (label, pct, sub, why, k) => el('div', { className: 'sys-row' },
+      el('div', { className: 'sys-top' }, el('span', { textContent: label }), el('span', { className: 'sys-num', 'data-tele': k, textContent: pct == null ? 'N/A' : `${Math.round(pct)}%` })),
+      el('div', { className: 'sys-bar' }, el('i', { style: `width:${pct == null ? 0 : Math.min(100, pct)}%`, 'data-tele-bar': k })),
+      el('div', { className: 'sys-sub', textContent: pct == null ? `Unavailable: ${why}` : sub ?? '' }));
+    const g = t?.gpu;
+    return [el('div', { className: 'group' }, el('div', { className: 'ghead' }, el('h2', {}, 'System'),
+      el('p', { textContent: t ? 'Live from this PC, every 2 seconds. Anything that can’t be measured says so.' : 'Reading this PC…' })),
+      t ? el('div', { className: 'sys' },
+        bar(`CPU · ${t.cpu.threads} threads`, t.cpu.pct, t.cpu.model, 'needs a second sample', 'cpu'),
+        bar('RAM', t.ram.pct, `${t.ram.usedGb} of ${t.ram.totalGb} GB`, '', 'ram'),
+        bar(g?.available ? `GPU · ${g.name}` : 'GPU', g?.available ? g.util : null, g?.available ? `${g.temp}°C` : '', g?.reason ?? '', 'gpu'),
+        bar('VRAM', g?.available ? (g.vramUsed / g.vramTotal) * 100 : null, g?.available ? `${Math.round(g.vramUsed)} of ${Math.round(g.vramTotal)} MB` : '', g?.reason ?? '', 'vram'),
+        bar('System drive', t.disk?.pct ?? null, t.disk ? `${t.disk.usedGb} of ${t.disk.totalGb} GB` : '', 'could not read the drive', 'disk'),
+        el('div', { className: 'sys-sub', textContent: `PC up ${fmtDur(t.uptimeS)} · Ultron up ${fmtDur(t.appUptimeS)}` })) : null)];
+  }
+
   // ---------------------------------------------------------------- render
-  const PANES = { home, core: corePage, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, about: aboutPage, whatsnew: whatsNewPage };
+  const PANES = { home, system: systemPage, core: corePage, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, about: aboutPage, whatsnew: whatsNewPage };
   // Pages by tab name, in a Map so no name can reach an object's built-in methods.
   const PAGES = new Map(Object.entries(PANES));
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
@@ -1299,7 +1340,18 @@
     }
   }, true);
 
+  let tele = null;
+  setInterval(() => { if (state && !document.hidden && (tab === 'home' || tab === 'system')) send({ type: 'telemetry' }); }, 2000);
   window.__panel = (m) => {
+    if (m.kind === 'telemetry') {
+      const first = !tele; tele = m.t;
+      if (first || tab === 'system') render(); else {
+        const set = (k, v) => { const n = document.querySelector(`[data-tele="${k}"]`); if (n) n.textContent = v; };
+        set('cpu', tele.cpu.pct == null ? 'measuring' : `${Math.round(tele.cpu.pct)}%`); set('ram', `${Math.round(tele.ram.pct)}%`);
+        set('gpu', tele.gpu.available ? `${Math.round(tele.gpu.util)}%` : 'N/A'); set('up', fmtDur(tele.appUptimeS));
+      }
+      return;
+    }
     if (m.kind === 'state') {
       const first = !state; state = m.state;
       if (m.state.mtab === 'facts' || m.state.mtab === 'commits') ui.mtab = m.state.mtab;
@@ -1369,7 +1421,7 @@
         { name: 'notion', remote: true, where: 'https://mcp.notion.com/mcp', enabled: true, state: 'needs-login', toolCount: 0, error: 'Requires login.' },
         { name: 'everything', remote: false, where: 'npx -y @modelcontextprotocol/server-everything', enabled: true, state: 'error', toolCount: 0, error: 'spawn npx ENOENT' },
         { name: 'files', remote: false, where: 'npx -y @modelcontextprotocol/server-filesystem ~/Desktop', enabled: false, state: 'off', toolCount: 0, error: null }],
-      name: 'Ultron', look: 'ultren', looks: [['classic', 'Roamie'], ['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultron'], ['anime', 'Anime Girl'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']],
+      name: 'Ultron', look: 'classic', looks: [['classic', 'Ultron'], ['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['anime', 'Anime Girl'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']],
       size: 'default', sizes: [['default', 'Default'], ['small', 'Small'], ['cursor', 'Cursor']],
       replies: 'voice', fishKey: true, fishModel: 'drama-3', fishFree: false,
       // ?tts=gemini: Gemini as the voice, its key saved.
