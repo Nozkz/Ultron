@@ -1,3 +1,4 @@
 - 2026-12-04: Agent network: registry 001–100, engine, coordinator, shared memory, model routing, tool permissions, Agents dashboard, develop workflow, evaluation (ADR-003).
 - 2026-12-04: Voice latency tracer (M3): stage timings, p50/p95 vs budget, barge-in count; stale status rows corrected.
 - 2026-12-05: Rust shell verified with cargo check on Linux; removed an unneeded mut.
+- 2026-12-05: Fix: a model that needs usage credits (Fable 5.2) now falls back to the next model instead of failing every reply; Windows tab steps click the tab title instead of failing.

@@ -138,3 +138,6 @@ assert.equal(untilWords(new Date(2026, 10, 16, 0, 0).getTime(), now), '12:00 am'
 assert.equal(untilWords(NaN, now), '');
 
 console.log('limits tests: passed');
+
+// A model that needs extra usage credits is skipped on its own, not the whole platform.
+assert.equal(limitFrom(new Error('Fable 5.2 requires usage credits. Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.')).kind, 'missing');

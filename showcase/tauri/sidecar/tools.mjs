@@ -930,7 +930,14 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         executionMode: 'sequential',
         execute: async ({ target = 'front', steps: given }, ctx) => {
           const asked = String(target || 'front');
-          const steps = given.filter((s) => !['read_window', 'take_screenshot', 'screenshot'].includes(s.do));
+          let steps = given.filter((s) => !['read_window', 'take_screenshot', 'screenshot'].includes(s.do));
+          // The Windows helper has no browser-tab steps: switch a tab by clicking its title instead, and say plainly
+          // that workspace steps aren't available there (they used to fail as "unknown action tab").
+          if (process.platform === 'win32') {
+            const noWin = steps.find((s) => ['workspace', 'open_tab', 'close_tab', 'move_tab', 'workspace_create', 'workspace_rename'].includes(s.do) || (s.do === 'tab' && !s.text));
+            if (noWin) throw new Error(`"${noWin.do}" steps aren't available on Windows yet. To switch tabs, use {do:'tab', text} with words from the tab's title, or open the page with open.`);
+            steps = steps.map((s) => (s.do === 'tab' ? { do: 'click_text', text: s.text } : s));
+          }
           // Only reading steps (models sometimes send read_window here): read the window instead of failing the call.
           if (!steps.length) return readWindow(asked);
           if (!allowActions()) throw new Error(actionsOff);
